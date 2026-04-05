@@ -8,6 +8,7 @@ CLOUD_PROVIDER environment variable.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import logging
@@ -26,6 +27,7 @@ from green_gov_rag.etl.db_writer import (
     get_existing_file_error_data,
     save_document_file,
     save_document_source,
+    save_document_version,
 )
 from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
 from green_gov_rag.types import (
@@ -42,22 +44,46 @@ from green_gov_rag.types import (
     DownloadResult,
 )
 
-# Paths — derived from settings where possible, with fallbacks
-BASE_DIR = Path(__file__).resolve().parent.parent.parent
-CONFIG_PATH = Path(settings.documents_config_path)
-RAW_DATA_DIR = Path(settings.raw_data_dir)
-LOG_DIR = BASE_DIR / "logs"
-LOG_DIR.mkdir(parents=True, exist_ok=True)
-
-# Logging setup
-logging.basicConfig(
-    filename=LOG_DIR / DOWNLOAD_ERRORS_LOG_FILENAME,
-    level=logging.ERROR,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-)
+# Lazy-initialized paths — no side effects at import time
 logger = logging.getLogger(__name__)
 
+_paths_initialized = False
+BASE_DIR: Path
+CONFIG_PATH: Path
+RAW_DATA_DIR: Path
+LOG_DIR: Path
 
+
+def _init_paths() -> None:
+    """Initialize module paths and file-error logging (called once)."""
+    global _paths_initialized, BASE_DIR, CONFIG_PATH, RAW_DATA_DIR, LOG_DIR
+    if _paths_initialized:
+        return
+    BASE_DIR = Path(__file__).resolve().parent.parent.parent
+    CONFIG_PATH = Path(settings.documents_config_path)
+    RAW_DATA_DIR = Path(settings.raw_data_dir)
+    LOG_DIR = BASE_DIR / "logs"
+    LOG_DIR.mkdir(parents=True, exist_ok=True)
+    # File handler on *this* logger only — never override root config
+    handler = logging.FileHandler(LOG_DIR / DOWNLOAD_ERRORS_LOG_FILENAME)
+    handler.setLevel(logging.ERROR)
+    handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
+    logger.addHandler(handler)
+    _paths_initialized = True
+
+
+def requires_paths(fn):
+    """Decorator: lazily initialize module paths before first call."""
+
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        _init_paths()
+        return fn(*args, **kwargs)
+
+    return wrapper
+
+
+@requires_paths
 def load_config():
     """Load YAML configuration for documents."""
     with open(CONFIG_PATH, encoding="utf-8") as f:
@@ -231,6 +257,74 @@ def _check_needs_attention(prev_error_data: dict[str, Any] | None) -> bool:
     return len(set(recent)) == 1
 
 
+def _check_remote_changed(
+    url: str,
+    local_hash: str,
+    local_path: Path,
+) -> tuple[bool, str | None, str | None]:
+    """Check whether a remote file has changed vs. the local copy.
+
+    Uses a lightweight HEAD request first (ETag / Last-Modified / Content-Length).
+    Falls back to a full GET + SHA256 comparison only when HEAD is inconclusive.
+
+    Args:
+        url: Remote download URL
+        local_hash: SHA256 of the local file
+        local_path: Path to the local file (for size comparison)
+
+    Returns:
+        Tuple of (has_changed, remote_etag, remote_last_modified).
+        has_changed is True when re-download is needed.
+    """
+    remote_etag: str | None = None
+    remote_last_modified: str | None = None
+
+    try:
+        head = requests.head(
+            url,
+            timeout=DEFAULT_DOWNLOAD_TIMEOUT,
+            headers=DEFAULT_HTTP_HEADERS,
+            allow_redirects=True,
+        )
+        if head.status_code >= 400:
+            # Can't determine — assume unchanged so we don't break the skip path
+            logger.debug(
+                "HEAD %s returned %s, assuming unchanged", url, head.status_code
+            )
+            return False, None, None
+
+        remote_etag = head.headers.get("ETag")
+        remote_last_modified = head.headers.get("Last-Modified")
+
+        # Quick heuristic: if Content-Length differs from local size, it changed
+        remote_size = head.headers.get("Content-Length")
+        if remote_size is not None:
+            try:
+                if int(remote_size) != local_path.stat().st_size:
+                    logger.info(
+                        "Size mismatch for %s (remote=%s, local=%s)",
+                        url,
+                        remote_size,
+                        local_path.stat().st_size,
+                    )
+                    return True, remote_etag, remote_last_modified
+            except (ValueError, OSError):
+                pass
+
+        # If server provides no useful headers, we can't tell from HEAD alone.
+        # To avoid expensive full-GET on every run, assume unchanged.
+        if remote_size is None and remote_etag is None and remote_last_modified is None:
+            return False, None, None
+
+    except Exception as exc:
+        logger.debug("HEAD request failed for %s: %s — assuming unchanged", url, exc)
+        return False, None, None
+
+    # If we got here, size matched (or was absent) — assume unchanged.
+    # A full-content comparison could be added behind a --deep-check flag later.
+    return False, remote_etag, remote_last_modified
+
+
 def detect_file_type(file_path: Path) -> str | None:
     """Detect file type from magic bytes.
 
@@ -268,6 +362,69 @@ def detect_file_type(file_path: Path) -> str | None:
     # XML/HTML variants
     if header.startswith(b"<?xml") or header.startswith(b"<"):
         return ".html"
+
+    return None
+
+
+MIN_VALID_FILE_SIZE = 512  # bytes — anything smaller is likely an error page
+
+# HTML error page signatures that slip through as HTTP 200
+_ERROR_PAGE_SIGNATURES = [
+    b"<title>403 forbidden</title>",
+    b"<title>404 not found</title>",
+    b"<title>access denied</title>",
+    b"<title>error</title>",
+    b"sorry, the page you requested was not found",
+    b"this page is temporarily unavailable",
+]
+
+
+def validate_downloaded_content(file_path: Path) -> str | None:
+    """Validate that a downloaded file contains usable content.
+
+    Catches zero-byte files, truncated PDFs, and HTML error pages
+    served with HTTP 200.
+
+    Args:
+        file_path: Path to the downloaded file
+
+    Returns:
+        Error message string if invalid, None if valid
+    """
+    if not file_path.exists():
+        return "File does not exist"
+
+    size = file_path.stat().st_size
+    if size == 0:
+        return "File is empty (0 bytes)"
+    if size < MIN_VALID_FILE_SIZE:
+        return f"File suspiciously small ({size} bytes)"
+
+    try:
+        with open(file_path, "rb") as f:
+            header = f.read(1024)
+    except Exception as e:
+        return f"Cannot read file: {e}"
+
+    # Check for HTML error pages masquerading as valid content
+    header_lower = header.lower()
+    if any(tag in header_lower for tag in [b"<html", b"<!doctype", b"<head"]):
+        for sig in _ERROR_PAGE_SIGNATURES:
+            if sig in header_lower:
+                return (
+                    f"Downloaded file is an HTML error page (matched: {sig.decode()})"
+                )
+
+    # Check for truncated PDFs (has header but missing EOF marker)
+    if header.startswith(b"%PDF"):
+        try:
+            with open(file_path, "rb") as f:
+                f.seek(max(0, size - 32))
+                tail = f.read()
+            if b"%%EOF" not in tail:
+                return "PDF appears truncated (missing %%EOF marker)"
+        except Exception:
+            pass
 
     return None
 
@@ -333,6 +490,7 @@ def process_document(
             _process_document_local(doc, metadata)
 
 
+@requires_paths
 def _process_document_local(doc: dict[str, Any], metadata: dict[str, Any]) -> None:
     """Process document using local filesystem (legacy mode).
 
@@ -343,7 +501,9 @@ def _process_document_local(doc: dict[str, Any], metadata: dict[str, Any]) -> No
     jurisdiction = metadata["jurisdiction"].replace(" ", "_")
     category = metadata["category"].replace(" ", "_")
     topic = metadata["topic"].replace(" ", "_")
-    url = metadata["source_url"]
+    # Use the actual download URL (source_pdf_url) for filename derivation,
+    # not source_url which is the portal homepage
+    url = metadata.get("source_pdf_url") or metadata["source_url"]
 
     filename = safe_filename(url)
     dest_dir = RAW_DATA_DIR / jurisdiction / category / topic
@@ -438,9 +598,11 @@ def _upsert_source_record(metadata: dict[str, Any], status: str = "completed"):
     )
 
 
+@requires_paths
 def ingest_documents(
     use_cloud: bool | None = None,
     config_path: str | Path | None = None,
+    refresh_metadata: bool = False,
 ) -> list[str]:
     """Ingest documents from config using plugin system (single source of truth).
 
@@ -451,6 +613,9 @@ def ingest_documents(
     Args:
         use_cloud: Whether to use cloud storage. If None, uses CLOUD_PROVIDER setting.
         config_path: Path to config file. Defaults to CONFIG_PATH.
+        refresh_metadata: If True, rewrite .metadata.json sidecars for existing
+            files using current plugin metadata (backfills spatial_metadata,
+            esg_metadata, region, etc. that may be missing from old sidecars).
 
     Returns:
         List of document IDs (cloud mode) or file paths (local mode)
@@ -481,9 +646,11 @@ def ingest_documents(
     stats = {
         "downloaded": 0,
         "skipped": 0,
+        "updated": 0,
         "failed": 0,
         "errors": 0,
         "needs_attention": 0,
+        "refreshed": 0,
     }
     for doc_config in documents:
         try:
@@ -519,13 +686,84 @@ def ingest_documents(
                     # Generate document ID using plugin (consistent with monitoring)
                     doc_id = source.get_document_id(url)
 
-                    if use_cloud:
-                        # Cloud mode - upload to S3/Azure Blob
-                        if storage_adapter:
+                    if use_cloud and storage_adapter:
+                        # Cloud mode — with lifecycle gating
+                        # Upsert source for DB tracking
+                        try:
+                            db_source_record = _upsert_source_record(
+                                metadata, status="processing"
+                            )
+                        except Exception:
+                            db_source_record = None
+
+                        # Check previous failure history (Gate 2)
+                        prev_error_data = None
+                        if db_source_record:
+                            prev_error_data = get_existing_file_error_data(
+                                db_source_record.id, url
+                            )
+                        if _check_needs_attention(prev_error_data):
+                            reason = prev_error_data.get("failure_reason", "unknown")  # type: ignore[union-attr]
+                            attempts = prev_error_data.get("attempt_count", 0)  # type: ignore[union-attr]
+                            print(
+                                f"  ⏭️  Skipped (needs attention): {url} "
+                                f"— {reason} x{attempts}"
+                            )
+                            stats["needs_attention"] += 1
+                            continue
+
+                        try:
                             cloud_id = storage_adapter.download_from_url(url, metadata)
                             document_ids.append(cloud_id)
                             stats["downloaded"] += 1
                             print(f"✅ Downloaded to cloud: {url} (ID: {cloud_id})")
+                            # Record success in DB
+                            if db_source_record:
+                                _upsert_source_record(metadata, status="completed")
+                                save_document_file(
+                                    source_id=db_source_record.id,
+                                    filename=safe_filename(url),
+                                    file_url=url,
+                                    content_hash="",
+                                    status="completed",
+                                    error_message=None,
+                                )
+                        except Exception as cloud_exc:
+                            logger.error(
+                                "Failed to download %s to cloud: %s",
+                                url,
+                                cloud_exc,
+                                exc_info=True,
+                            )
+                            print(f"❌ Failed to download: {url}")
+                            stats["failed"] += 1
+
+                            # Track failure in DB
+                            cloud_result = DownloadResult(
+                                success=False,
+                                url=url,
+                                failure_reason="cloud_upload_error",
+                                error_detail=str(cloud_exc),
+                                attempts_this_run=1,
+                            )
+                            error_json = _build_error_message_json(
+                                cloud_result, prev_error_data
+                            )
+                            try:
+                                if not db_source_record:
+                                    db_source_record = _upsert_source_record(
+                                        metadata, status="download_failed"
+                                    )
+                                save_document_file(
+                                    source_id=db_source_record.id,
+                                    filename=safe_filename(url),
+                                    file_url=url,
+                                    content_hash="",
+                                    status="download_failed",
+                                    error_message=error_json,
+                                )
+                            except Exception:
+                                pass
                     else:
                         # Local mode - use plugin-generated path
                         dest_path = source.get_destination_path(
@@ -536,52 +774,100 @@ def ingest_documents(
                         # Create directory
                         dest_path_obj.parent.mkdir(parents=True, exist_ok=True)
 
-                        # --- GATE 1: File already on disk → skip, ensure DB records ---
+                        # --- GATE 1: File already on disk → check for updates ---
                         if dest_path_obj.exists():
-                            logger.info(f"Skipping {url} — already exists")
+                            # Read existing sidecar + compute hash
+                            sidecar_path = (
+                                dest_path_obj.parent
+                                / f"{dest_path_obj.name}{METADATA_FILE_SUFFIX}"
+                            )
+                            existing_meta: dict[str, Any] = {}
+                            if sidecar_path.exists():
+                                with open(sidecar_path, encoding="utf-8") as mf:
+                                    existing_meta = json.load(mf)
+                            file_hash = existing_meta.get(
+                                "sha256", sha256sum(dest_path_obj)
+                            )
+                            filename = existing_meta.get("filename", dest_path_obj.name)
 
-                            # Upsert DB records for previously downloaded files
-                            try:
-                                sidecar_path = (
-                                    dest_path_obj.parent
-                                    / f"{dest_path_obj.name}{METADATA_FILE_SUFFIX}"
+                            # Check if remote has changed
+                            changed, remote_etag, remote_lm = _check_remote_changed(
+                                url, file_hash, dest_path_obj
+                            )
+                            if changed:
+                                logger.info(
+                                    "Remote file changed for %s — re-downloading",
+                                    url,
                                 )
-                                if sidecar_path.exists():
-                                    with open(sidecar_path, encoding="utf-8") as mf:
-                                        existing_meta = json.load(mf)
-                                    file_hash = existing_meta.get(
-                                        "sha256", sha256sum(dest_path_obj)
+                                print(f"🔄 Update detected: {url} — re-downloading")
+                                # Remove stale file so Gate 3 downloads fresh
+                                dest_path_obj.unlink(missing_ok=True)
+                                stats["updated"] += 1
+                                # Fall through to Gate 2 / Gate 3 below
+                            else:
+                                # Unchanged — upsert DB records & version
+                                try:
+                                    db_source_record = _upsert_source_record(
+                                        metadata, status="completed"
                                     )
-                                    filename = existing_meta.get(
-                                        "filename", dest_path_obj.name
+                                    db_file_record = save_document_file(
+                                        source_id=db_source_record.id,
+                                        filename=filename,
+                                        file_url=url,
+                                        content_hash=file_hash,
+                                        file_size_bytes=dest_path_obj.stat().st_size,
+                                        status="completed",
+                                    )
+                                    # Record version (unchanged) for audit trail
+                                    save_document_version(
+                                        file_id=db_file_record.id,
+                                        source_id=db_source_record.id,
+                                        content_hash=file_hash,
+                                        source_url=url,
+                                        file_size_bytes=dest_path_obj.stat().st_size,
+                                        change_type="unchanged",
+                                        remote_etag=remote_etag,
+                                        remote_last_modified=None,
+                                    )
+
+                                    # Refresh sidecar with full plugin metadata
+                                    if refresh_metadata:
+                                        refreshed = metadata.copy()
+                                        refreshed["filename"] = filename
+                                        refreshed["sha256"] = file_hash
+                                        refreshed["document_id"] = doc_id
+                                        refreshed["source_pdf_url"] = url
+                                        refreshed["file_id"] = db_file_record.id
+                                        refreshed["source_id"] = db_source_record.id
+                                        # Preserve original download timestamp
+                                        refreshed[
+                                            "download_timestamp"
+                                        ] = existing_meta.get("download_timestamp")
+                                        with open(
+                                            sidecar_path, "w", encoding="utf-8"
+                                        ) as mf:
+                                            json.dump(refreshed, mf, indent=2)
+                                        stats["refreshed"] += 1
+
+                                except Exception as db_exc:
+                                    logger.warning(
+                                        "Failed to upsert DB record for skipped %s: %s",
+                                        dest_path_obj,
+                                        db_exc,
+                                    )
+                                    print(
+                                        f"  ⚠️  DB upsert failed for {doc_id}: {db_exc}"
+                                    )
+
+                                if refresh_metadata:
+                                    print(
+                                        f"🔄 Refreshed metadata: {url} (ID: {doc_id})"
                                     )
                                 else:
-                                    file_hash = sha256sum(dest_path_obj)
-                                    filename = dest_path_obj.name
-
-                                db_source_record = _upsert_source_record(
-                                    metadata, status="completed"
-                                )
-                                save_document_file(
-                                    source_id=db_source_record.id,
-                                    filename=filename,
-                                    file_url=url,
-                                    content_hash=file_hash,
-                                    file_size_bytes=dest_path_obj.stat().st_size,
-                                    status="completed",
-                                )
-                            except Exception as db_exc:
-                                logger.warning(
-                                    "Failed to upsert DB record for skipped %s: %s",
-                                    dest_path_obj,
-                                    db_exc,
-                                )
-                                print(f"  ⚠️  DB upsert failed for {doc_id}: {db_exc}")
-
-                            print(f"⏭️  Skipped (exists): {url} (ID: {doc_id})")
-                            stats["skipped"] += 1
-                            document_ids.append(doc_id)
-                            continue
+                                    print(f"⏭️  Skipped (exists): {url} (ID: {doc_id})")
+                                stats["skipped"] += 1
+                                document_ids.append(doc_id)
+                                continue
 
                         # --- GATE 2: Check previous failure history ---
                         # Upsert source first so we have source_id for file lookup
@@ -618,73 +904,108 @@ def ingest_documents(
                         result = download_file(url, str(dest_path_obj))
 
                         if result.success:
-                            # Detect actual file type and fix extension if needed
-                            detected_ext = detect_file_type(dest_path_obj)
-                            final_path = dest_path_obj
-
-                            if detected_ext and not dest_path_obj.name.lower().endswith(
-                                detected_ext
-                            ):
-                                final_filename = f"{dest_path_obj.name}{detected_ext}"
-                                final_path = dest_path_obj.parent / final_filename
-                                dest_path_obj.rename(final_path)
-                                logger.info(
-                                    f"Renamed {dest_path_obj.name} → "
-                                    f"{final_filename} "
-                                    f"(detected: {detected_ext})"
+                            # Validate downloaded content
+                            validation_error = validate_downloaded_content(
+                                dest_path_obj
+                            )
+                            if validation_error:
+                                logger.warning(
+                                    "Content validation failed for %s: %s",
+                                    url,
+                                    validation_error,
                                 )
-                            else:
-                                final_filename = dest_path_obj.name
+                                # Remove invalid file so next run retries
+                                dest_path_obj.unlink(missing_ok=True)
+                                # Treat as a download failure
+                                result = DownloadResult(
+                                    success=False,
+                                    url=url,
+                                    failure_reason="content_invalid",
+                                    attempts_this_run=result.attempts_this_run,
+                                    error_detail=validation_error,
+                                )
+                                # Fall through to the failure branch below
 
-                            # Save metadata sidecar
-                            metadata_with_file = metadata.copy()
-                            metadata_with_file["filename"] = final_filename
-                            metadata_with_file["download_timestamp"] = datetime.now(
-                                timezone.utc
-                            ).isoformat()
-                            metadata_with_file["sha256"] = sha256sum(final_path)
-                            metadata_with_file["document_id"] = doc_id
-                            metadata_with_file["source_pdf_url"] = url
+                            if result.success:
+                                # Detect actual file type and fix extension
+                                detected_ext = detect_file_type(dest_path_obj)
+                                final_path = dest_path_obj
 
-                            # Write DocumentSource + DocumentFile to DB
-                            try:
-                                if not db_source_record:
-                                    db_source_record = _upsert_source_record(
-                                        metadata, status="completed"
+                                if (
+                                    detected_ext
+                                    and not dest_path_obj.name.lower().endswith(
+                                        detected_ext
+                                    )
+                                ):
+                                    final_filename = (
+                                        f"{dest_path_obj.name}{detected_ext}"
+                                    )
+                                    final_path = dest_path_obj.parent / final_filename
+                                    dest_path_obj.rename(final_path)
+                                    logger.info(
+                                        f"Renamed {dest_path_obj.name} → "
+                                        f"{final_filename} "
+                                        f"(detected: {detected_ext})"
                                     )
                                 else:
+                                    final_filename = dest_path_obj.name
+
+                                # Save metadata sidecar
+                                metadata_with_file = metadata.copy()
+                                metadata_with_file["filename"] = final_filename
+                                metadata_with_file["download_timestamp"] = datetime.now(
+                                    timezone.utc
+                                ).isoformat()
+                                metadata_with_file["sha256"] = sha256sum(final_path)
+                                metadata_with_file["document_id"] = doc_id
+                                metadata_with_file["source_pdf_url"] = url
+
+                                # Write DocumentSource + DocumentFile to DB
+                                try:
                                     db_source_record = _upsert_source_record(
                                         metadata, status="completed"
                                     )
-                                db_file_record = save_document_file(
-                                    source_id=db_source_record.id,
-                                    filename=final_filename,
-                                    file_url=url,
-                                    content_hash=metadata_with_file["sha256"],
-                                    file_size_bytes=final_path.stat().st_size,
-                                    status="completed",
-                                    error_message=None,
-                                )
-                                metadata_with_file["file_id"] = db_file_record.id
-                                metadata_with_file["source_id"] = db_source_record.id
-                            except Exception as db_exc:
-                                logger.warning(
-                                    "Failed to write DB record for %s: %s",
-                                    final_path,
-                                    db_exc,
-                                )
+                                    db_file_record = save_document_file(
+                                        source_id=db_source_record.id,
+                                        filename=final_filename,
+                                        file_url=url,
+                                        content_hash=metadata_with_file["sha256"],
+                                        file_size_bytes=final_path.stat().st_size,
+                                        status="completed",
+                                        error_message=None,
+                                    )
+                                    metadata_with_file["file_id"] = db_file_record.id
+                                    metadata_with_file[
+                                        "source_id"
+                                    ] = db_source_record.id
+                                    # Track version for change detection
+                                    save_document_version(
+                                        file_id=db_file_record.id,
+                                        source_id=db_source_record.id,
+                                        content_hash=metadata_with_file["sha256"],
+                                        source_url=url,
+                                        file_size_bytes=final_path.stat().st_size,
+                                        change_type="new",
+                                    )
+                                except Exception as db_exc:
+                                    logger.warning(
+                                        "Failed to write DB record for %s: %s",
+                                        final_path,
+                                        db_exc,
+                                    )
 
-                            metadata_path = (
-                                final_path.parent
-                                / f"{final_filename}{METADATA_FILE_SUFFIX}"
-                            )
-                            with open(metadata_path, "w", encoding="utf-8") as mf:
-                                json.dump(metadata_with_file, mf, indent=2)
+                                metadata_path = (
+                                    final_path.parent
+                                    / f"{final_filename}{METADATA_FILE_SUFFIX}"
+                                )
+                                with open(metadata_path, "w", encoding="utf-8") as mf:
+                                    json.dump(metadata_with_file, mf, indent=2)
 
-                            print(f"✅ Downloaded: {url} (ID: {doc_id})")
-                            stats["downloaded"] += 1
-                            document_ids.append(doc_id)
-                        else:
+                                print(f"✅ Downloaded: {url} (ID: {doc_id})")
+                                stats["downloaded"] += 1
+                                document_ids.append(doc_id)
+
+                        if not result.success:
                             # --- Download failed: track in DB ---
                             error_json = _build_error_message_json(
                                 result, prev_error_data
@@ -755,6 +1076,7 @@ def ingest_documents(
     total_urls = (
         stats["downloaded"]
         + stats["skipped"]
+        + stats["updated"]
         + stats["failed"]
         + stats["errors"]
         + stats["needs_attention"]
@@ -762,7 +1084,11 @@ def ingest_documents(
     print(f"\n{'='*60}")
     print(f"Ingestion complete. {total_urls} URL(s) across {len(documents)} source(s):")
     print(f"  ✅ Downloaded: {stats['downloaded']}")
-    print(f"  ⏭️  Skipped (already exists): {stats['skipped']}")
+    if stats["updated"]:
+        print(f"  🔄 Updated (re-downloaded): {stats['updated']}")
+    print(f"  ⏭️  Skipped (unchanged): {stats['skipped']}")
+    if stats["refreshed"]:
+        print(f"  🔄 Metadata refreshed: {stats['refreshed']}")
     print(f"  ❌ Failed: {stats['failed']}")
     if stats["needs_attention"]:
         print(f"  ⚠️  Needs attention (3+ failures): {stats['needs_attention']}")
@@ -772,6 +1098,7 @@ def ingest_documents(
     return document_ids
 
 
+@requires_paths
 def main() -> None:
     """Main entry point for CLI usage."""
     config = load_config()

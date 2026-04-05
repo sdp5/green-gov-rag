@@ -156,8 +156,8 @@ def save_document_file(
             existing_file.file_size_bytes = file_size_bytes
             existing_file.file_metadata = file_metadata
             existing_file.status = status
-            if error_message is not None:
-                existing_file.error_message = error_message
+            # Always update error_message: set it on failure, clear it on success
+            existing_file.error_message = error_message
 
             session.add(existing_file)
             session.commit()

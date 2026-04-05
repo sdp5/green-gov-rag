@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -208,7 +208,7 @@ class ETLStorageAdapter:
                     "document_id": doc_id,
                     "source_url": url,
                     "filename": filename,
-                    "download_timestamp": datetime.utcnow().isoformat(),
+                    "download_timestamp": datetime.now(timezone.utc).isoformat(),
                     "storage_path": doc_path,
                     "storage_provider": self.provider,
                     "sha256": hashlib.sha256(response.content).hexdigest(),
@@ -300,7 +300,7 @@ class ETLStorageAdapter:
             "document_id": doc_id,
             "storage_path": doc_path,
             "storage_provider": self.provider,
-            "upload_timestamp": datetime.utcnow().isoformat(),
+            "upload_timestamp": datetime.now(timezone.utc).isoformat(),
             "sha256": hashlib.sha256(content_bytes).hexdigest(),
             "size_bytes": len(content_bytes),
         }

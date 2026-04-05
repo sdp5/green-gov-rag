@@ -112,6 +112,12 @@ def etl_ingest(
         "-c",
         help="Path to documents configuration YAML file",
     ),
+    refresh_metadata: bool = typer.Option(
+        False,
+        "--refresh-metadata",
+        help="Rewrite .metadata.json sidecars for existing files with full plugin "
+        "metadata (backfills spatial_metadata, esg_metadata, region, etc.)",
+    ),
 ) -> None:
     """Download documents listed in the configuration file.
 
@@ -124,13 +130,22 @@ def etl_ingest(
     Example:
     -------
         greengovrag-cli etl ingest --config configs/my_docs.yml
+        greengovrag-cli etl ingest --refresh-metadata
 
     """
     console.print(f"[bold blue]Loading config from {config_path}...[/bold blue]")
+    if refresh_metadata:
+        console.print(
+            "[bold yellow]Refreshing metadata sidecars for existing files...[/bold yellow]"
+        )
 
     # Use ingest_documents() which creates hierarchical structure
     # Automatically uses cloud storage if CLOUD_PROVIDER env var is set (not 'local')
-    ingest.ingest_documents(use_cloud=None, config_path=config_path)
+    ingest.ingest_documents(
+        use_cloud=None,
+        config_path=config_path,
+        refresh_metadata=refresh_metadata,
+    )
 
     console.print(
         "[bold green]✓ Ingestion complete. Documents saved to configured storage.[/bold green]",

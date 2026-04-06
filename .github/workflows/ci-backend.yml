@@ -2,7 +2,7 @@ name: Backend CI
 
 on:
   push:
-    branches: [ dev ]
+    branches: [ main, dev ]
     paths:
       - 'backend/**'
       - '.github/workflows/ci-backend.yml'

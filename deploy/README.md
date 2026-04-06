@@ -407,8 +407,8 @@ VITE_API_URL                    # Backend API URL (set after deployment)
 
 | Workflow | Trigger | Purpose |
 |----------|---------|---------|
-| `ci-backend.yml` | Push to `dev`, PR | Backend tests + lint |
-| `ci-frontend.yml` | Push to `dev`, PR | Frontend build + lint |
+| `ci-backend.yml` | Push to `main`/`dev`, PR | Backend tests + lint |
+| `ci-frontend.yml` | Push to `main`/`dev`, PR | Frontend build + lint |
 | `aws-deploy-backend.yml` | Push to `main` | Deploy backend to ECS |
 | `aws-deploy-frontend.yml` | Push to `main` | Deploy frontend to S3 |
 | `aws-etl-scheduled.yml` | Daily 2 AM UTC | Run ETL pipeline |

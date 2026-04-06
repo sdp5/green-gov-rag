@@ -114,6 +114,25 @@ class StorageBackend(ABC):
 
         """
 
+    def get_local_path(self, container: str, key: str) -> Path | None:
+        """Return the local filesystem path for this key, or None if not local.
+
+        Cloud backends return None (default). LocalBackend overrides to
+        return the resolved path, enabling callers to write directly to disk
+        and avoid an in-memory round-trip.
+
+        Args:
+        ----
+            container: Bucket/container name
+            key: Object key/path in storage
+
+        Returns:
+        -------
+            Path if this backend stores to local filesystem, None otherwise
+
+        """
+        return None
+
 
 class AWSBackend(StorageBackend):
     """AWS S3 storage backend."""
@@ -292,6 +311,10 @@ class LocalBackend(StorageBackend):
         """Check if a file exists in local storage."""
         return self._get_full_path(container, key).exists()
 
+    def get_local_path(self, container: str, key: str) -> Path | None:
+        """Return the resolved local filesystem path for this key."""
+        return self._get_full_path(container, key)
+
 
 class StorageClient:
     """Cloud-agnostic storage client.
@@ -415,3 +438,18 @@ class StorageClient:
 
         """
         return self.backend.file_exists(container, key)
+
+    def get_local_path(self, container: str, key: str) -> Path | None:
+        """Return the local filesystem path for this key, or None if not local.
+
+        Args:
+        ----
+            container: Bucket/container name
+            key: Object key/path in storage
+
+        Returns:
+        -------
+            Path if backend is local, None otherwise
+
+        """
+        return self.backend.get_local_path(container, key)

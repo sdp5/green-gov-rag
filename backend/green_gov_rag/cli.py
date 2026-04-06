@@ -125,7 +125,8 @@ def etl_ingest(
     them to a hierarchical directory structure organized by jurisdiction,
     category, and topic.
 
-    Documents are saved to: data/raw/{jurisdiction}/{category}/{topic}/
+    Documents are stored via ETLStorageAdapter (local or cloud, based on
+    CLOUD_PROVIDER setting).
 
     Example:
     -------
@@ -139,10 +140,7 @@ def etl_ingest(
             "[bold yellow]Refreshing metadata sidecars for existing files...[/bold yellow]"
         )
 
-    # Use ingest_documents() which creates hierarchical structure
-    # Automatically uses cloud storage if CLOUD_PROVIDER env var is set (not 'local')
     ingest.ingest_documents(
-        use_cloud=None,
         config_path=config_path,
         refresh_metadata=refresh_metadata,
     )
@@ -152,13 +150,20 @@ def etl_ingest(
     )
 
 
+def _default_inbound_dir() -> str:
+    """Compute default inbound directory from storage settings."""
+    base = Path(settings.local_storage_path)
+    return str(base / settings.storage_container / "inbound")
+
+
 @etl_app.command("parse")
 def etl_parse(
-    input_dir: str = typer.Option(
-        settings.raw_data_dir,
+    input_dir: Optional[str] = typer.Option(
+        None,
         "--input",
         "-i",
-        help="Directory containing raw documents (PDFs, HTML)",
+        help="Directory containing raw documents (PDFs, HTML). "
+        "Defaults to local inbound dir from storage settings.",
     ),
     output_dir: str = typer.Option(
         settings.processed_data_dir,
@@ -184,6 +189,8 @@ def etl_parse(
         greengovrag-cli etl parse --input data/raw --output data/processed --fast
 
     """
+    if input_dir is None:
+        input_dir = _default_inbound_dir()
     console.print(f"[bold blue]Parsing documents from {input_dir}...[/bold blue]")
 
     cli_default = (

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # ============================================================================
 # Australian Geographic Types
@@ -680,6 +680,37 @@ class DownloadResult:
     status_code: int | None = None
     attempts_this_run: int = 0
     error_detail: str = ""
+
+
+@dataclass
+class IngestResult:
+    """Structured result from ETLStorageAdapter.download_and_store().
+
+    Returned for every URL processed — success, skip, or failure.
+    The orchestrator uses this to decide which DB records to write.
+
+    change_type values:
+        new         — freshly downloaded and stored
+        updated     — remote content changed, re-downloaded
+        unchanged   — file exists and remote hasn't changed (skipped)
+        skipped_failure — skipped due to repeated prior failures
+    """
+
+    success: bool
+    doc_id: str = ""
+    url: str = ""
+    filename: str = ""
+    content_hash: str = ""
+    file_size_bytes: int = 0
+    storage_path: str = ""
+    local_path: str | None = None
+    change_type: str = ""
+    failure_reason: str = ""
+    error_detail: str = ""
+    attempts_this_run: int = 0
+    remote_etag: str | None = None
+    remote_last_modified: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class ChunkType(str, Enum):

@@ -164,9 +164,16 @@ class AWSBackend(StorageBackend):
         self.s3.download_fileobj(container, key, fileobj)
 
     def list_files(self, container: str, prefix: str = "") -> list[str]:
-        """List files in S3 bucket."""
-        response = self.s3.list_objects_v2(Bucket=container, Prefix=prefix)
-        return [obj["Key"] for obj in response.get("Contents", [])]
+        """List files in S3 bucket with pagination."""
+        keys: list[str] = []
+        kwargs: dict[str, str] = {"Bucket": container, "Prefix": prefix}
+        while True:
+            response = self.s3.list_objects_v2(**kwargs)
+            keys.extend(obj["Key"] for obj in response.get("Contents", []))
+            if not response.get("IsTruncated"):
+                break
+            kwargs["ContinuationToken"] = response["NextContinuationToken"]
+        return keys
 
     def delete_file(self, container: str, key: str) -> None:
         """Delete a file from S3."""
@@ -316,140 +323,31 @@ class LocalBackend(StorageBackend):
         return self._get_full_path(container, key)
 
 
-class StorageClient:
-    """Cloud-agnostic storage client.
+def create_storage_backend(provider: str | None = None) -> StorageBackend:
+    """Create a storage backend for the given provider.
 
-    Automatically selects the appropriate backend based on the
-    CLOUD_PROVIDER environment variable.
+    Args:
+    ----
+        provider: Cloud provider (``'aws'``, ``'azure'``, ``'local'``).
+                 If *None*, uses the value from centralized settings.
 
-    Supported providers:
-    - aws: Amazon S3
-    - azure: Azure Blob Storage
-    - local: Local filesystem (default for development)
+    Returns:
+    -------
+        A concrete :class:`StorageBackend` instance.
+
+    Raises:
+    ------
+        ValueError: If *provider* is not a supported value.
+
     """
+    resolved = provider or settings.cloud_provider
 
-    def __init__(self, provider: str | None = None) -> None:
-        """Initialize storage client.
+    if resolved == "aws":
+        return AWSBackend()
+    if resolved == "azure":
+        return AzureBackend()
+    if resolved == "local":
+        return LocalBackend(base_path=settings.local_storage_path)
 
-        Args:
-        ----
-            provider: Cloud provider ('aws', 'azure', 'local').
-                     If None, uses centralized settings (defaults to 'local')
-
-        """
-        self.provider = provider or settings.cloud_provider
-
-        if self.provider == "aws":
-            self.backend: StorageBackend = AWSBackend()
-        elif self.provider == "azure":
-            self.backend = AzureBackend()
-        elif self.provider == "local":
-            base_path = settings.local_storage_path
-            self.backend = LocalBackend(base_path=base_path)
-        else:
-            msg = f"Unsupported cloud provider: {self.provider}. Use 'aws', 'azure', or 'local'"
-            raise ValueError(msg)
-
-    def upload_file(self, local_path: str | Path, container: str, key: str) -> None:
-        """Upload a file to cloud storage.
-
-        Args:
-        ----
-            local_path: Path to local file
-            container: Bucket/container name
-            key: Object key/path in storage
-
-        """
-        self.backend.upload_file(local_path, container, key)
-
-    def download_file(self, container: str, key: str, local_path: str | Path) -> None:
-        """Download a file from cloud storage.
-
-        Args:
-        ----
-            container: Bucket/container name
-            key: Object key/path in storage
-            local_path: Path where to save the file
-
-        """
-        self.backend.download_file(container, key, local_path)
-
-    def upload_fileobj(self, fileobj: BinaryIO, container: str, key: str) -> None:
-        """Upload a file-like object to cloud storage.
-
-        Args:
-        ----
-            fileobj: File-like object to upload
-            container: Bucket/container name
-            key: Object key/path in storage
-
-        """
-        self.backend.upload_fileobj(fileobj, container, key)
-
-    def download_fileobj(self, container: str, key: str, fileobj: BinaryIO) -> None:
-        """Download a file to a file-like object.
-
-        Args:
-        ----
-            container: Bucket/container name
-            key: Object key/path in storage
-            fileobj: File-like object to write to
-
-        """
-        self.backend.download_fileobj(container, key, fileobj)
-
-    def list_files(self, container: str, prefix: str = "") -> list[str]:
-        """List files in a container with optional prefix.
-
-        Args:
-        ----
-            container: Bucket/container name
-            prefix: Optional prefix to filter files
-
-        Returns:
-        -------
-            List of file keys
-
-        """
-        return self.backend.list_files(container, prefix)
-
-    def delete_file(self, container: str, key: str) -> None:
-        """Delete a file from cloud storage.
-
-        Args:
-        ----
-            container: Bucket/container name
-            key: Object key/path in storage
-
-        """
-        self.backend.delete_file(container, key)
-
-    def file_exists(self, container: str, key: str) -> bool:
-        """Check if a file exists in cloud storage.
-
-        Args:
-        ----
-            container: Bucket/container name
-            key: Object key/path in storage
-
-        Returns:
-        -------
-            True if file exists, False otherwise
-
-        """
-        return self.backend.file_exists(container, key)
-
-    def get_local_path(self, container: str, key: str) -> Path | None:
-        """Return the local filesystem path for this key, or None if not local.
-
-        Args:
-        ----
-            container: Bucket/container name
-            key: Object key/path in storage
-
-        Returns:
-        -------
-            Path if backend is local, None otherwise
-
-        """
-        return self.backend.get_local_path(container, key)
+    msg = f"Unsupported cloud provider: {resolved}. Use 'aws', 'azure', or 'local'"
+    raise ValueError(msg)

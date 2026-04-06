@@ -16,7 +16,7 @@ from typing import Any
 
 import requests
 
-from green_gov_rag.cloud.storage import StorageClient
+from green_gov_rag.cloud.storage import StorageBackend, create_storage_backend
 from green_gov_rag.config import settings
 from green_gov_rag.etl.download import (
     check_needs_attention,
@@ -51,7 +51,7 @@ class ETLStorageAdapter:
             provider: Cloud provider ('local', 'aws', 'azure'). Defaults to settings.
             container: Storage container/bucket name. Defaults to settings.
         """
-        self.storage = StorageClient(provider=provider)
+        self.storage: StorageBackend = create_storage_backend(provider=provider)
         self.container = container or settings.storage_container
         self.provider = provider or settings.cloud_provider
 
@@ -532,6 +532,157 @@ class ETLStorageAdapter:
         file_obj = BytesIO(metadata_json.encode("utf-8"))
         self.storage.upload_fileobj(file_obj, self.container, meta_key)
 
+    # ------------------------------------------------------------------
+    # Generic ETL stage helpers (parse / chunk / embed)
+    # ------------------------------------------------------------------
+
+    def list_files_by_prefix(self, prefix: str, suffix: str | None = None) -> list[str]:
+        """List storage keys under *prefix*, optionally filtered by *suffix*.
+
+        Args:
+            prefix: Storage key prefix (e.g. ``"inbound/"``, ``"processed/"``).
+            suffix: If given, only return keys ending with this string
+                (e.g. ``"_parsed.json"``).
+
+        Returns:
+            Sorted list of storage keys.
+        """
+        keys = self.storage.list_files(self.container, prefix)
+        if suffix:
+            keys = [k for k in keys if k.endswith(suffix)]
+        return sorted(keys)
+
+    def list_inbound_files(self, extensions: list[str] | None = None) -> list[str]:
+        """List document files in the ``inbound/`` prefix.
+
+        Args:
+            extensions: Allowed file extensions (e.g. ``[".pdf", ".html"]``).
+                If *None*, all files are returned.
+
+        Returns:
+            Sorted list of storage keys.
+        """
+        keys = self.storage.list_files(self.container, "inbound/")
+        if extensions:
+            exts = {e.lower() for e in extensions}
+            keys = [k for k in keys if Path(k).suffix.lower() in exts]
+        return sorted(keys)
+
+    def ensure_local(self, key: str) -> Path:
+        """Return a local filesystem path for *key*.
+
+        * **Local backend** — returns the resolved path directly (zero-copy).
+        * **Cloud backend** — downloads the object to a cache directory and
+          returns the local path.  Repeated calls for the same key reuse the
+          cached file.
+
+        Args:
+            key: Storage key (e.g. ``"inbound/federal/legislation/doc.pdf"``).
+
+        Returns:
+            Path to a local file that can be opened directly.
+        """
+        local = self.storage.get_local_path(self.container, key)
+        if local is not None:
+            return local
+
+        # Cloud mode — download to a cache dir
+        if not hasattr(self, "_cache_dir"):
+            self._cache_dir = Path(tempfile.mkdtemp(prefix="etl_cache_"))
+        cached = self._cache_dir / key.replace("/", "_")
+        if not cached.exists():
+            cached.parent.mkdir(parents=True, exist_ok=True)
+            self.storage.download_file(self.container, key, str(cached))
+        return cached
+
+    def read_json(self, key: str) -> Any:
+        """Read and parse a JSON file from storage.
+
+        Args:
+            key: Storage key for the JSON file.
+
+        Returns:
+            Parsed JSON (usually a dict or list).
+        """
+        from io import BytesIO
+
+        buf = BytesIO()
+        self.storage.download_fileobj(self.container, key, buf)
+        buf.seek(0)
+        return json.loads(buf.read().decode("utf-8"))
+
+    def read_text(self, key: str, encoding: str = "utf-8") -> str:
+        """Read a text file from storage and return its content as a string.
+
+        Args:
+            key: Storage key for the text file.
+            encoding: Character encoding (default ``utf-8``).
+
+        Returns:
+            File content as a string.
+        """
+        from io import BytesIO
+
+        buf = BytesIO()
+        self.storage.download_fileobj(self.container, key, buf)
+        buf.seek(0)
+        return buf.read().decode(encoding)
+
+    def write_json(self, key: str, data: Any) -> None:
+        """Serialize *data* as JSON and write to storage.
+
+        Args:
+            key: Destination storage key.
+            data: JSON-serializable object.
+        """
+        from io import BytesIO
+
+        payload = json.dumps(data, indent=2).encode("utf-8")
+        self.storage.upload_fileobj(BytesIO(payload), self.container, key)
+
+    def write_file(self, local_path: str | Path, key: str) -> None:
+        """Upload a local file to storage.
+
+        Args:
+            local_path: Path to the file on the local filesystem.
+            key: Destination storage key.
+        """
+        self.storage.upload_file(str(local_path), self.container, key)
+
+    def file_exists(self, key: str) -> bool:
+        """Check whether *key* exists in storage.
+
+        Args:
+            key: Storage key to check.
+
+        Returns:
+            True if the object exists.
+        """
+        return self.storage.file_exists(self.container, key)
+
+    # ------------------------------------------------------------------
+    # Lifecycle / cleanup
+    # ------------------------------------------------------------------
+
+    def cleanup(self) -> None:
+        """Remove the temporary cache directory, if one was created."""
+        import shutil as _shutil  # noqa: PLC0415
+
+        cache = getattr(self, "_cache_dir", None)
+        if cache is not None and cache.exists():
+            _shutil.rmtree(cache, ignore_errors=True)
+            del self._cache_dir
+
+    def __del__(self) -> None:
+        """Best-effort cleanup on garbage collection."""
+        self.cleanup()
+
+    def __enter__(self) -> "ETLStorageAdapter":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.cleanup()
+
     def save_document(
         self,
         content: bytes | str,
@@ -806,5 +957,5 @@ class ETLStorageAdapter:
         return {
             "provider": self.provider,
             "container": self.container,
-            "backend_type": type(self.storage.backend).__name__,
+            "backend_type": type(self.storage).__name__,
         }

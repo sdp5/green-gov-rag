@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Example script demonstrating cloud-agnostic storage usage.
 
-This example shows how to use the StorageClient abstraction layer
+This example shows how to use the ``create_storage_backend`` factory
 to work with AWS S3, Azure Blob Storage, or local filesystem storage
 using the same code.
 """
@@ -9,20 +9,20 @@ using the same code.
 import os
 from pathlib import Path
 
-from green_gov_rag.cloud import StorageClient
-from green_gov_rag.cloud.config import get_storage_client
+from green_gov_rag.cloud import create_storage_backend
+from green_gov_rag.cloud.config import get_storage_backend
 
 
 def main() -> None:
     """Demonstrate cloud storage operations."""
-    # Method 1: Let the client auto-detect from environment
+    # Method 1: Let the factory auto-detect from environment
     print("=== Method 1: Auto-detect from CLOUD_PROVIDER env var ===")
-    storage = get_storage_client()
+    storage = get_storage_backend()
     print(f"Using provider: {os.getenv('CLOUD_PROVIDER', 'local')}")
 
     # Method 2: Explicitly specify provider
     print("\n=== Method 2: Explicitly specify provider ===")
-    storage_local = StorageClient(provider="local")
+    storage_local = create_storage_backend(provider="local")
     print("Using provider: local")
 
     # Define container and key
@@ -98,11 +98,11 @@ def multi_cloud_migration_example() -> None:
     print("\n=== Multi-Cloud Migration Example ===")
 
     # Source: AWS
-    source = StorageClient(provider="aws")
+    source = create_storage_backend(provider="aws")
     source_container = "greengovrag-documents-aws"
 
     # Destination: Azure
-    dest = StorageClient(provider="azure")
+    dest = create_storage_backend(provider="azure")
     dest_container = "greengovrag-documents-azure"
 
     # List files to migrate

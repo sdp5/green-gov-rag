@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-import shutil
 from pathlib import Path
 from typing import Optional
 
@@ -73,33 +72,6 @@ console = Console()
 
 
 # ============================================================================
-# Helper Functions
-# ============================================================================
-
-
-def _use_cloud_storage() -> bool:
-    """Determine if cloud storage should be used based on settings.
-
-    Returns:
-        True if cloud storage is configured (not 'local'), False otherwise.
-    """
-    return settings.cloud_provider != "local"
-
-
-def _get_storage_adapter() -> "ETLStorageAdapter | None":
-    """Get ETL storage adapter if cloud storage is enabled.
-
-    Returns:
-        ETLStorageAdapter instance if cloud enabled, None for local mode.
-    """
-    if _use_cloud_storage():
-        from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
-
-        return ETLStorageAdapter()
-    return None
-
-
-# ============================================================================
 # ETL Commands
 # ============================================================================
 
@@ -150,27 +122,8 @@ def etl_ingest(
     )
 
 
-def _default_inbound_dir() -> str:
-    """Compute default inbound directory from storage settings."""
-    base = Path(settings.local_storage_path)
-    return str(base / settings.storage_container / "inbound")
-
-
 @etl_app.command("parse")
 def etl_parse(
-    input_dir: Optional[str] = typer.Option(
-        None,
-        "--input",
-        "-i",
-        help="Directory containing raw documents (PDFs, HTML). "
-        "Defaults to local inbound dir from storage settings.",
-    ),
-    output_dir: str = typer.Option(
-        settings.processed_data_dir,
-        "--output",
-        "-o",
-        help="Output directory for structured JSON files",
-    ),
     use_fast_strategy: bool = typer.Option(
         True,
         "--fast/--accurate",
@@ -179,19 +132,21 @@ def etl_parse(
 ) -> None:
     """Parse documents into structured JSON with layout metadata.
 
-    Extracts text from PDFs and HTML files, preserving document structure:
-    page numbers, section hierarchy, clause references, and chunk types.
-
-    Output: one ``*_parsed.json`` file per document in the output directory.
+    Reads raw PDFs/HTML from ``inbound/`` in configured storage and writes
+    ``*_parsed.json`` files to ``processed/``.  Works identically for local
+    filesystem and cloud (S3, Azure Blob) backends.
 
     Example:
     -------
-        greengovrag-cli etl parse --input data/raw --output data/processed --fast
+        greengovrag-cli etl parse --fast
+        greengovrag-cli etl parse --accurate
 
     """
-    if input_dir is None:
-        input_dir = _default_inbound_dir()
-    console.print(f"[bold blue]Parsing documents from {input_dir}...[/bold blue]")
+    adapter = ETLStorageAdapter()
+    console.print(
+        f"[bold blue]Parsing documents from storage "
+        f"({adapter.provider})...[/bold blue]"
+    )
 
     cli_default = (
         PDFParserStrategy.FAST if use_fast_strategy else PDFParserStrategy.HI_RES
@@ -202,50 +157,55 @@ def etl_parse(
     )
     console.print(f"Strategy: {'fast' if use_fast_strategy else 'accurate (hi_res)'}")
 
+    doc_keys = adapter.list_inbound_files(extensions=[".pdf", ".html", ".htm"])
+    console.print(f"Found {len(doc_keys)} document(s) in inbound/")
+
     parsed_count = 0
     skipped_count = 0
-    for doc_file in Path(input_dir).rglob("*"):
-        if doc_file.is_file() and doc_file.suffix.lower() in [".pdf", ".html", ".htm"]:
-            try:
-                out_file = Path(output_dir) / (doc_file.stem + "_parsed.json")
 
-                # Checkpoint: skip if already parsed
-                if out_file.exists():
-                    skipped_count += 1
-                    console.print(f"  ⊘ Skipped: {doc_file.name} (already parsed)")
-                    continue
+    for doc_key in doc_keys:
+        stem = Path(doc_key).stem
+        out_key = f"processed/{stem}_parsed.json"
 
-                # Load base_metadata from ingestion sidecar
-                metadata_file = doc_file.with_suffix(doc_file.suffix + ".metadata.json")
-                base_metadata: dict = {}
-                if metadata_file.exists():
-                    with open(metadata_file, encoding="utf-8") as f:
-                        base_metadata = json.load(f)
+        try:
+            # Checkpoint: skip if already parsed
+            if adapter.file_exists(out_key):
+                skipped_count += 1
+                console.print(f"  ⊘ Skipped: {Path(doc_key).name} (already parsed)")
+                continue
 
-                # Structured parse: PDF → layout-aware, HTML → text wrapper
-                structured_elements = parse_file_structured(
-                    str(doc_file),
-                    base_metadata=base_metadata,
-                    pdf_parser=hierarchical_parser,
-                )
+            # Ensure file is local (no-op for local backend, download for cloud)
+            local_path = adapter.ensure_local(doc_key)
 
-                out_file.parent.mkdir(parents=True, exist_ok=True)
-                with open(out_file, "w", encoding="utf-8") as f:
-                    json.dump(structured_elements, f, indent=2)
+            # Load base_metadata from ingestion sidecar
+            meta_key = f"{doc_key}.metadata.json"
+            base_metadata: dict = {}
+            if adapter.file_exists(meta_key):
+                base_metadata = adapter.read_json(meta_key)
 
-                # Copy metadata sidecar for downstream tooling
-                if metadata_file.exists():
-                    out_metadata = Path(output_dir) / (doc_file.stem + ".metadata.json")
-                    shutil.copy2(metadata_file, out_metadata)
+            # Structured parse: PDF → layout-aware, HTML → text wrapper
+            structured_elements = parse_file_structured(
+                str(local_path),
+                base_metadata=base_metadata,
+                pdf_parser=hierarchical_parser,
+            )
 
-                parsed_count += 1
-                n = len(structured_elements)
-                console.print(f"  ✓ Parsed: {doc_file.name} ({n} elements)")
-            except Exception as e:
-                console.print(f"  ✗ Failed to parse {doc_file.name}: {e}", style="red")
+            # Write parsed output to storage
+            adapter.write_json(out_key, structured_elements)
+
+            # Copy metadata sidecar to processed/ for downstream tooling
+            if base_metadata:
+                processed_meta_key = f"processed/{stem}.metadata.json"
+                adapter.write_json(processed_meta_key, base_metadata)
+
+            parsed_count += 1
+            n = len(structured_elements)
+            console.print(f"  ✓ Parsed: {Path(doc_key).name} ({n} elements)")
+        except Exception as e:
+            console.print(f"  ✗ Failed to parse {Path(doc_key).name}: {e}", style="red")
 
     console.print(
-        f"[bold green]✓ Parsed {parsed_count} documents to {output_dir}[/bold green]",
+        f"[bold green]✓ Parsed {parsed_count} documents to processed/[/bold green]",
     )
     if skipped_count > 0:
         console.print(
@@ -255,18 +215,6 @@ def etl_parse(
 
 @etl_app.command("chunk")
 def etl_chunk(
-    input_dir: str = typer.Option(
-        settings.processed_data_dir,
-        "--input",
-        "-i",
-        help="Directory containing *_parsed.json files from etl parse",
-    ),
-    output_dir: str = typer.Option(
-        settings.chunks_data_dir,
-        "--output",
-        "-o",
-        help="Output directory for chunked documents",
-    ),
     chunk_size: int = typer.Option(
         1000,
         "--chunk-size",
@@ -293,10 +241,9 @@ def etl_chunk(
 ) -> None:
     """Split parsed documents into smaller text chunks.
 
-    Reads *_parsed.json files produced by ``etl parse`` and splits each
-    element into chunks of ``--chunk-size`` characters with overlap,
-    preserving all citation metadata (page numbers, section hierarchy,
-    clause references).
+    Reads ``*_parsed.json`` files from ``processed/`` in configured storage
+    and writes ``*_chunks.json`` files to ``chunks/``.  Works identically
+    for local filesystem and cloud (S3, Azure Blob) backends.
 
     Modes:
     - full: Process all files (ignores existing chunks)
@@ -321,48 +268,53 @@ def etl_chunk(
     if force:
         effective_mode = "full"
 
-    console.print(f"[bold blue]Chunking documents from {input_dir}...[/bold blue]")
+    adapter = ETLStorageAdapter()
+    console.print(
+        f"[bold blue]Chunking documents from storage "
+        f"({adapter.provider})...[/bold blue]"
+    )
     console.print(
         f"Chunk size: {chunk_size}, Overlap: {chunk_overlap}, Mode: {effective_mode}"
     )
 
     chunker = TextChunker(chunk_size=chunk_size, chunk_overlap=chunk_overlap)
 
+    parsed_keys = adapter.list_files_by_prefix("processed/", suffix="_parsed.json")
+    console.print(f"Found {len(parsed_keys)} parsed file(s) in processed/")
+
     chunked_count = 0
     skipped_count = 0
 
-    for parsed_file in Path(input_dir).rglob("*_parsed.json"):
-        try:
-            # Derive output filename: doc_parsed.json → doc_chunks.json
-            base_stem = parsed_file.name.removesuffix("_parsed.json")
-            out_file = Path(output_dir) / (base_stem + "_chunks.json")
+    for parsed_key in parsed_keys:
+        base_stem = Path(parsed_key).name.removesuffix("_parsed.json")
+        out_key = f"chunks/{base_stem}_chunks.json"
 
-            if effective_mode == "delta" and out_file.exists():
+        try:
+            if effective_mode == "delta" and adapter.file_exists(out_key):
                 skipped_count += 1
-                console.print(f"  ⊘ Skipped: {parsed_file.name} (already chunked)")
+                console.print(f"  ⊘ Skipped: {Path(parsed_key).name} (already chunked)")
                 continue
 
-            with open(parsed_file, encoding="utf-8") as f:
-                structured_elements = json.load(f)
+            structured_elements = adapter.read_json(parsed_key)
 
             if not structured_elements:
-                console.print(f"  [yellow]⚠ Empty: {parsed_file.name}[/yellow]")
+                console.print(f"  [yellow]⚠ Empty: {Path(parsed_key).name}[/yellow]")
                 continue
 
             # Split large elements while preserving citation metadata
             chunks = chunker.chunk_with_hierarchy(structured_elements)
 
-            out_file.parent.mkdir(parents=True, exist_ok=True)
-            with open(out_file, "w", encoding="utf-8") as f:
-                json.dump(chunks, f, indent=2)
+            adapter.write_json(out_key, chunks)
 
             chunked_count += 1
             console.print(f"  ✓ Chunked: {base_stem} ({len(chunks)} chunks)")
         except Exception as e:
-            console.print(f"  ✗ Failed to chunk {parsed_file.name}: {e}", style="red")
+            console.print(
+                f"  ✗ Failed to chunk {Path(parsed_key).name}: {e}", style="red"
+            )
 
     console.print(
-        f"[bold green]✓ Chunked {chunked_count} documents to {output_dir}[/bold green]",
+        f"[bold green]✓ Chunked {chunked_count} documents to chunks/[/bold green]",
     )
     if skipped_count > 0:
         console.print(
@@ -372,12 +324,6 @@ def etl_chunk(
 
 @etl_app.command("embed")
 def etl_embed(
-    input_dir: str = typer.Option(
-        settings.chunks_data_dir,
-        "--input",
-        "-i",
-        help="Directory containing chunk JSON files",
-    ),
     embedding_model: str = typer.Option(
         settings.embedding_model,
         "--model",
@@ -393,36 +339,47 @@ def etl_embed(
 ) -> None:
     """Generate and cache embeddings for all chunk files.
 
-    Runs the HuggingFace embedding model on every *_chunks.json file and
-    writes the embedding vectors back into each chunk's metadata.  A
-    subsequent `rag index` can reuse cached embeddings instead of
-    recomputing them.
+    Reads ``*_chunks.json`` files from ``chunks/`` in configured storage,
+    runs the embedding model, and writes vectors back in-place.  Works
+    identically for local filesystem and cloud backends.
 
     Example:
     -------
         greengovrag-cli etl embed
 
     """
+    adapter = ETLStorageAdapter()
+    console.print(
+        f"[bold blue]Embedding chunks from storage "
+        f"({adapter.provider})...[/bold blue]"
+    )
+
     embedder = ChunkEmbedder(model_name=embedding_model)
+    chunk_keys = adapter.list_files_by_prefix("chunks/", suffix="_chunks.json")
+    console.print(f"Found {len(chunk_keys)} chunk file(s) in chunks/")
+
     embedded_files = 0
 
-    for chunk_file in Path(input_dir).rglob("*_chunks.json"):
+    for chunk_key in chunk_keys:
         try:
-            with open(chunk_file, encoding="utf-8") as f:
-                chunks = json.load(f)
+            chunks = adapter.read_json(chunk_key)
 
             if not chunks:
                 continue
 
             embedded = embedder.embed_chunks(chunks, batch_size=batch_size)
 
-            with open(chunk_file, "w", encoding="utf-8") as f:
-                json.dump(embedded, f, indent=2)
+            # Write back in-place with embedding vectors
+            adapter.write_json(chunk_key, embedded)
 
             embedded_files += 1
-            console.print(f"  ✓ Embedded: {chunk_file.name} ({len(embedded)} chunks)")
+            console.print(
+                f"  ✓ Embedded: {Path(chunk_key).name} ({len(embedded)} chunks)"
+            )
         except Exception as e:
-            console.print(f"  ✗ Failed to embed {chunk_file.name}: {e}", style="red")
+            console.print(
+                f"  ✗ Failed to embed {Path(chunk_key).name}: {e}", style="red"
+            )
 
     console.print(
         f"[bold green]✓ Embedding complete — {embedded_files} files processed[/bold green]"
@@ -431,18 +388,6 @@ def etl_embed(
 
 @etl_app.command("tag-metadata")
 def etl_tag_metadata(
-    input_dir: str = typer.Option(
-        settings.processed_data_dir,
-        "--input",
-        "-i",
-        help="Directory containing documents to tag",
-    ),
-    output_dir: str = typer.Option(
-        "data/tagged",
-        "--output",
-        "-o",
-        help="Output directory for tagged documents",
-    ),
     model: str = typer.Option(
         "gpt-5-mini",
         "--model",
@@ -452,23 +397,31 @@ def etl_tag_metadata(
 ) -> None:
     """Auto-tag documents with ESG/NGER metadata using LLM.
 
-    Automatically extracts and tags documents with relevant ESG metadata
-    including emission scopes, frameworks, and regulatory information.
+    Reads ``.txt`` files from ``processed/`` in configured storage and
+    writes ``*_metadata.json`` files to ``tagged/``.  Works identically
+    for local filesystem and cloud (S3, Azure Blob) backends.
 
     Example:
     -------
         greengovrag-cli etl tag-metadata --model gpt-5-mini
 
     """
-    console.print(f"[bold blue]Auto-tagging documents from {input_dir}...[/bold blue]")
+    adapter = ETLStorageAdapter()
+    console.print(
+        f"[bold blue]Auto-tagging documents from storage "
+        f"({adapter.provider})...[/bold blue]"
+    )
     console.print(f"Using model: {model}")
 
     tagger = MetadataTagger(model_name=model)
     tagged_count = 0
 
-    for txt_file in Path(input_dir).rglob("*.txt"):
+    txt_keys = adapter.list_files_by_prefix("processed/", suffix=".txt")
+    console.print(f"Found {len(txt_keys)} text file(s) in processed/")
+
+    for txt_key in txt_keys:
         try:
-            text = txt_file.read_text(encoding="utf-8")
+            text = adapter.read_text(txt_key)
 
             # Extract metadata
             esg_metadata = tagger.tag_esg_metadata(text[:2000])  # First 2k chars
@@ -476,24 +429,21 @@ def etl_tag_metadata(
 
             # Combine metadata
             combined_metadata = {
-                "file": txt_file.name,
+                "file": Path(txt_key).name,
                 "esg": esg_metadata,
                 "document": doc_metadata,
             }
 
-            out_file = Path(output_dir) / (txt_file.stem + "_metadata.json")
-            out_file.parent.mkdir(parents=True, exist_ok=True)
-
-            with open(out_file, "w", encoding="utf-8") as f:
-                json.dump(combined_metadata, f, indent=2)
+            out_key = f"tagged/{Path(txt_key).stem}_metadata.json"
+            adapter.write_json(out_key, combined_metadata)
 
             tagged_count += 1
-            console.print(f"  ✓ Tagged: {txt_file.name}")
+            console.print(f"  ✓ Tagged: {Path(txt_key).name}")
         except Exception as e:
-            console.print(f"  ✗ Failed to tag {txt_file.name}: {e}", style="red")
+            console.print(f"  ✗ Failed to tag {Path(txt_key).name}: {e}", style="red")
 
     console.print(
-        f"[bold green]✓ Tagged {tagged_count} documents to {output_dir}[/bold green]",
+        f"[bold green]✓ Tagged {tagged_count} documents to tagged/[/bold green]",
     )
 
 
@@ -733,12 +683,6 @@ def etl_pipeline(
 
 @rag_app.command("index")
 def rag_index(
-    chunks_dir: str = typer.Option(
-        settings.chunks_data_dir,
-        "--chunks",
-        "-c",
-        help="Directory containing chunked documents",
-    ),
     vector_store: str = typer.Option(
         "faiss",
         "--vector-store",
@@ -781,7 +725,8 @@ def rag_index(
 ) -> None:
     """Build vector search index from document chunks.
 
-    Supports FAISS (local) and Qdrant (server-based). ChromaDB support coming soon.
+    Reads ``*_chunks.json`` from ``chunks/`` in configured storage.
+    Supports FAISS (local) and Qdrant (server-based).
 
     Indexing modes:
     - Full: Rebuild entire index from all chunks (default when no --changed-files)
@@ -790,24 +735,13 @@ def rag_index(
 
     Examples:
     --------
-        # Full indexing - FAISS (local, file-based - recommended for development)
-        greengovrag-cli rag index --chunks data/chunks --vector-store faiss
-
-        # Full indexing - Qdrant (server-based - recommended for production)
-        greengovrag-cli rag index --chunks data/chunks --vector-store qdrant --collection greengovrag
-
-        # Delta indexing - Only index changed documents (incremental update)
-        greengovrag-cli rag index --chunks data/chunks --vector-store qdrant \\
-            --collection greengovrag --changed-files changed_docs.json --mode delta
-
-    Changed files format (JSON):
-    --------
-        {
-            "changed_document_ids": ["doc_id_1", "doc_id_2", ...],
-            "total_changed": 5
-        }
+        greengovrag-cli rag index --vector-store faiss
+        greengovrag-cli rag index --vector-store qdrant --collection greengovrag
+        greengovrag-cli rag index --mode delta --changed-files chunks/changed_docs.json
 
     """
+    adapter = ETLStorageAdapter()
+
     # Validate vector store type
     valid_stores = ["faiss", "qdrant"]
     available_stores = ["faiss", "qdrant", "chromadb (coming soon)"]
@@ -822,11 +756,11 @@ def rag_index(
     # Auto-detect changed files for smart indexing
     if mode == "auto" and not changed_files:
         # Try to find changed_docs.json generated by db load-chunks
-        auto_changed_files = Path(chunks_dir) / "changed_docs.json"
-        if auto_changed_files.exists():
-            changed_files = str(auto_changed_files)
+        changed_docs_key = "chunks/changed_docs.json"
+        if adapter.file_exists(changed_docs_key):
+            changed_files = changed_docs_key
             console.print(
-                f"[dim]Auto-detected changed documents file: {changed_files}[/dim]"
+                f"[dim]Auto-detected changed documents: {changed_docs_key}[/dim]"
             )
         else:
             # No changed_docs.json found - check if this is first run or no changes
@@ -882,18 +816,17 @@ def rag_index(
         raise typer.Exit(1)
 
     # Load changed document IDs if provided
-    changed_doc_ids = set()
+    changed_doc_ids: set[str] = set()
     if changed_files:
-        if not Path(changed_files).exists():
+        if not adapter.file_exists(changed_files):
             console.print(
                 f"[red]✗ Changed files JSON not found: {changed_files}[/red]",
                 style="bold",
             )
             raise typer.Exit(1)
 
-        with open(changed_files, encoding="utf-8") as f:
-            changed_data = json.load(f)
-            changed_doc_ids = set(changed_data.get("changed_document_ids", []))
+        changed_data = adapter.read_json(changed_files)
+        changed_doc_ids = set(changed_data.get("changed_document_ids", []))
 
         console.print(
             f"[dim]Loaded {len(changed_doc_ids)} changed document IDs from {changed_files}[/dim]"
@@ -905,56 +838,51 @@ def rag_index(
     console.print(f"Indexing mode: {indexing_mode}")
     console.print(f"Batch size: {batch_size}")
 
-    # Load chunks
+    # Load chunks from storage
     all_chunks: list[dict] = []
     skipped_files = 0
     processed_files = 0
 
-    for chunk_file in Path(chunks_dir).rglob("*_chunks.json"):
+    chunk_keys = adapter.list_files_by_prefix("chunks/", suffix="_chunks.json")
+    console.print(f"Found {len(chunk_keys)} chunk file(s) in chunks/")
+
+    for chunk_key in chunk_keys:
         # In delta mode, check if we should skip this file
         if indexing_mode == "delta" and changed_doc_ids:
-            # Try to get file_id from chunk metadata to check if it's in changed set
-            with open(chunk_file, encoding="utf-8") as f:
-                temp_chunks = json.load(f)
-                if temp_chunks and isinstance(temp_chunks[0], dict):
-                    file_id_in_chunks = (
-                        temp_chunks[0].get("metadata", {}).get("file_id")
-                    )
-                    if file_id_in_chunks and file_id_in_chunks not in changed_doc_ids:
-                        skipped_files += 1
-                        continue
+            temp_chunks = adapter.read_json(chunk_key)
+            if temp_chunks and isinstance(temp_chunks[0], dict):
+                file_id_in_chunks = temp_chunks[0].get("metadata", {}).get("file_id")
+                if file_id_in_chunks and file_id_in_chunks not in changed_doc_ids:
+                    skipped_files += 1
+                    continue
 
-        with open(chunk_file, encoding="utf-8") as f:
-            chunks = json.load(f)
+        chunks = adapter.read_json(chunk_key)
+        chunk_stem = Path(chunk_key).stem
 
-            # Normalize chunks to dict format
-            # file_id, source_id, and source_pdf_url should already be in metadata
-            # from the load-chunks command
-            normalized_chunks = []
-            for i, chunk in enumerate(chunks):
-                if isinstance(chunk, str):
-                    # Legacy format - convert string chunks to dict format
-                    chunk_metadata = {
-                        "source": str(chunk_file.stem),
-                        "chunk_index": i,
+        # Normalize chunks to dict format
+        normalized_chunks = []
+        for i, chunk in enumerate(chunks):
+            if isinstance(chunk, str):
+                # Legacy format - convert string chunks to dict format
+                chunk_metadata = {
+                    "source": chunk_stem,
+                    "chunk_index": i,
+                }
+                normalized_chunks.append(
+                    {
+                        "content": chunk,
+                        "metadata": chunk_metadata,
                     }
-                    normalized_chunks.append(
-                        {
-                            "content": chunk,
-                            "metadata": chunk_metadata,
-                        }
-                    )
-                elif isinstance(chunk, dict):
-                    # Modern format - metadata should already contain file_id, source_id, etc.
-                    # Just pass through as-is
-                    normalized_chunks.append(chunk)
-                else:
-                    console.print(
-                        f"[yellow]⚠ Skipping invalid chunk type: {type(chunk)}[/yellow]"
-                    )
+                )
+            elif isinstance(chunk, dict):
+                normalized_chunks.append(chunk)
+            else:
+                console.print(
+                    f"[yellow]⚠ Skipping invalid chunk type: {type(chunk)}[/yellow]"
+                )
 
-            all_chunks.extend(normalized_chunks)
-            processed_files += 1
+        all_chunks.extend(normalized_chunks)
+        processed_files += 1
 
     if indexing_mode == "delta":
         console.print(
@@ -962,7 +890,7 @@ def rag_index(
         )
 
     if not all_chunks:
-        console.print(f"[red]✗ No chunks found in {chunks_dir}[/red]")
+        console.print("[red]✗ No chunks found in chunks/[/red]")
         raise typer.Exit(1)
 
     console.print(f"Loaded {len(all_chunks)} chunks")
@@ -1318,12 +1246,6 @@ def _build_citation(title: str, metadata: dict) -> str:
 
 @db_app.command("load-chunks")
 def load_chunks(
-    chunks_dir: Path = typer.Option(
-        Path(settings.chunks_data_dir),
-        "--chunks-dir",
-        "-c",
-        help="Directory containing chunk JSON files",
-    ),
     batch_size: int = typer.Option(
         100,
         "--batch-size",
@@ -1333,56 +1255,54 @@ def load_chunks(
 ) -> None:
     """Load chunk files into PostgreSQL database with metadata.
 
-    This command loads processed chunks from JSON files into the database,
-    populating the document_sources, document_files, and document_chunks tables
-    with all metadata including jurisdiction, category, topic, region, etc.
+    Reads ``*_chunks.json`` from ``chunks/`` in configured storage and
+    populates the document_sources, document_files, and document_chunks
+    tables.  Works identically for local and cloud backends.
 
     Example:
-        greengovrag-cli db load-chunks --chunks-dir data/chunks
+    -------
+        greengovrag-cli db load-chunks
+        greengovrag-cli db load-chunks --batch-size 50
+
     """
-    console.print(f"[bold]Loading chunks from {chunks_dir}...[/bold]")
+    adapter = ETLStorageAdapter()
+    console.print(f"[bold]Loading chunks from storage ({adapter.provider})...[/bold]")
 
-    if not chunks_dir.exists():
-        console.print(f"[red]Error: Chunks directory not found: {chunks_dir}[/red]")
+    chunk_keys = adapter.list_files_by_prefix("chunks/", suffix="_chunks.json")
+
+    if not chunk_keys:
+        console.print("[red]No chunk files found in chunks/[/red]")
         raise typer.Exit(1)
 
-    # Get all chunk JSON files
-    chunk_files = list(chunks_dir.glob("*_chunks.json"))
-
-    if not chunk_files:
-        console.print(f"[red]No chunk files found in {chunks_dir}[/red]")
-        raise typer.Exit(1)
-
-    console.print(f"[dim]Found {len(chunk_files)} chunk files[/dim]")
+    console.print(f"[dim]Found {len(chunk_keys)} chunk files[/dim]")
 
     total_documents = 0
     total_chunks = 0
     changed_file_ids = []  # Track changed document file IDs for delta indexing
 
-    for chunk_file in chunk_files:
+    for chunk_key in chunk_keys:
+        chunk_name = Path(chunk_key).name
+        chunk_stem = Path(chunk_key).stem
         try:
-            with open(chunk_file) as f:
-                data = json.load(f)
+            data = adapter.read_json(chunk_key)
 
             # Extract document metadata from first chunk
             if not data:
-                console.print(
-                    f"[yellow]Skipping empty file: {chunk_file.name}[/yellow]"
-                )
+                console.print(f"[yellow]Skipping empty file: {chunk_name}[/yellow]")
                 continue
 
             # Validate chunk format
             first_chunk = data[0]
             if isinstance(first_chunk, str):
                 console.print(
-                    f"[yellow]Warning: {chunk_file.name} contains legacy string format. "
+                    f"[yellow]Warning: {chunk_name} contains legacy string format. "
                     f"Please re-run chunking to generate proper metadata.[/yellow]"
                 )
                 continue
 
             # Extract document-level metadata from first chunk
             metadata = first_chunk.get("metadata", {})
-            title = metadata.get("title", chunk_file.stem.replace("_chunks", ""))
+            title = metadata.get("title", chunk_stem.replace("_chunks", ""))
 
             # Save document source record
             source = save_document_source(
@@ -1399,16 +1319,15 @@ def load_chunks(
             )
 
             # Create a document file entry
-            # Note: chunk metadata may contain filename if available
-            filename = metadata.get("filename", f"{chunk_file.stem}.pdf")
+            filename = metadata.get("filename", f"{chunk_stem}.pdf")
             source_pdf_url = metadata.get("source_pdf_url", "")
 
             # Calculate content hash from chunk data (simplified approach)
             content_for_hash = "".join([c.get("content", "") for c in data])
             content_hash = hashlib.sha256(content_for_hash.encode()).hexdigest()
 
-            # If ingest already wrote file_id into chunk metadata (Fix 1), use it to
-            # guarantee the same ID is used across all pipeline stages (Fix 9).
+            # If ingest already wrote file_id into chunk metadata, use it to
+            # guarantee the same ID is used across all pipeline stages.
             existing_file_id = metadata.get("file_id") or None
             doc_file = save_document_file(
                 source_id=source.id,
@@ -1424,14 +1343,12 @@ def load_chunks(
             content_has_changed = True  # Default to True for safety
             try:
                 with Session(engine) as session:
-                    # Check if a version with this content_hash already exists
                     latest_version = session.exec(
                         select(DocumentVersion)
                         .where(DocumentVersion.file_id == doc_file.id)
                         .order_by(DocumentVersion.version_number.desc())  # type: ignore[attr-defined]
                     ).first()
 
-                    # Create version only if no existing version OR content has changed
                     if (
                         not latest_version
                         or latest_version.content_hash != content_hash
@@ -1442,7 +1359,7 @@ def load_chunks(
                             source_id=source.id,
                             content_hash=content_hash,
                             source_url=source_pdf_url,
-                            file_size_bytes=None,  # Not available from chunk data
+                            file_size_bytes=None,
                             change_type=change_type,
                             metadata={
                                 "note": "Version from load-chunks command",
@@ -1462,15 +1379,9 @@ def load_chunks(
                 console.print(
                     f"[yellow]Warning: Failed to create document version: {e}[/yellow]"
                 )
-                # On error, default to treating as changed to ensure data isn't lost
                 content_has_changed = True
 
             total_documents += 1
-
-            # Note: file_id/source_id are now injected into chunk metadata at
-            # ingest time (etl ingest writes them into .metadata.json sidecar).
-            # etl chunk reads the sidecar into base_metadata so chunks already
-            # carry these fields.  No write-back needed here.
 
             # Track changed file IDs for delta indexing
             if content_has_changed:
@@ -1486,33 +1397,23 @@ def load_chunks(
                     for chunk in batch:
                         chunk_metadata = chunk.get("metadata", {})
 
-                        # Use chunk_index from metadata (set during chunking)
-                        # Try chunk_id first (new format), fallback to chunk_index (legacy)
                         chunk_idx = chunk_metadata.get(
                             "chunk_id"
                         ) or chunk_metadata.get("chunk_index", 0)
 
-                        # Build citation string if not already present
                         citation = chunk_metadata.get("citation")
                         if not citation:
                             citation = _build_citation(title, chunk_metadata)
 
-                        # Build deep link to PDF page if page number is available
                         deep_link = chunk_metadata.get("deep_link")
                         if not deep_link and chunk_metadata.get("page_number"):
                             page_num = chunk_metadata.get("page_number")
-
-                            # Try to build deep link from available metadata
-                            # Priority: 1) Direct PDF URL, 2) Source URL + filename, 3) Filename only
                             source_url = chunk_metadata.get("source_url", "")
                             filename = chunk_metadata.get("filename", "")
 
                             if source_url and source_url.lower().endswith(".pdf"):
-                                # Direct PDF URL (external)
                                 deep_link = f"{source_url}#page={page_num}"
                             elif filename and filename.lower().endswith(".pdf"):
-                                # Use API endpoint to serve PDF with page anchor
-                                # Format: /api/documents/files/{filename}#page={page_num}
                                 deep_link = (
                                     f"/api/documents/files/{filename}#page={page_num}"
                                 )
@@ -1537,10 +1438,9 @@ def load_chunks(
                     chunk_count_for_doc += len(batch)
                     console.print(
                         f"[dim]  Loaded batch {i//batch_size + 1}: "
-                        f"{len(batch)} chunks from {chunk_file.name}[/dim]"
+                        f"{len(batch)} chunks from {chunk_name}[/dim]"
                     )
 
-                # Update document source and file with chunk count
                 update_document_source_status(
                     source_id=source.id,
                     status="completed",
@@ -1553,13 +1453,12 @@ def load_chunks(
                     chunk_count=chunk_count_for_doc,
                 )
             else:
-                # Content unchanged - skip database insertion
                 console.print(
                     f"[dim]  Skipped chunk insertion for {filename} (content unchanged)[/dim]"
                 )
 
         except Exception as e:
-            console.print(f"[red]Error loading {chunk_file.name}: {e}[/red]")
+            console.print(f"[red]Error loading {chunk_name}: {e}[/red]")
             continue
 
     console.print(
@@ -1567,21 +1466,19 @@ def load_chunks(
         f"{total_documents} documents[/bold green]"
     )
 
-    # Write changed document IDs to JSON file for delta indexing
+    # Write changed document IDs for delta indexing
     if changed_file_ids:
-        changed_docs_file = chunks_dir / "changed_docs.json"
+        changed_docs_key = "chunks/changed_docs.json"
         try:
-            with open(changed_docs_file, "w") as f:
-                json.dump(
-                    {
-                        "changed_document_ids": changed_file_ids,
-                        "total_changed": len(changed_file_ids),
-                    },
-                    f,
-                    indent=2,
-                )
+            adapter.write_json(
+                changed_docs_key,
+                {
+                    "changed_document_ids": changed_file_ids,
+                    "total_changed": len(changed_file_ids),
+                },
+            )
             console.print(
-                f"[dim]✓ Wrote {len(changed_file_ids)} changed document IDs to {changed_docs_file}[/dim]"
+                f"[dim]✓ Wrote {len(changed_file_ids)} changed document IDs to {changed_docs_key}[/dim]"
             )
         except Exception as e:
             console.print(

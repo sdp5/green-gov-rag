@@ -18,7 +18,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: greengovrag_test
@@ -66,6 +66,12 @@ jobs:
         working-directory: ./backend
         run: make mypy
         continue-on-error: true
+
+      - name: Check migrations match the models
+        working-directory: ./backend
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
+        run: alembic upgrade head && alembic check
 
       - name: Run tests
         working-directory: ./backend

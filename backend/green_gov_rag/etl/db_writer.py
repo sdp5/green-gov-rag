@@ -14,7 +14,8 @@ import logging
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from sqlmodel import Session, select
+from sqlalchemy import delete
+from sqlmodel import Session, col, select
 
 from green_gov_rag.models import Chunk, DocumentFile, DocumentSource
 from green_gov_rag.models.base import engine
@@ -439,6 +440,29 @@ def get_chunks_by_file(file_id: str) -> list[Chunk]:
         return list(session.exec(statement).all())
 
 
+def replace_chunks(source_id: str, file_id: str, chunks: list[Chunk]) -> None:
+    """Replace every chunk of a file in one transaction.
+
+    Args:
+        source_id: Parent document source ID
+        file_id: File the chunks came from
+        chunks: Unsaved chunks of the current version
+    """
+    with Session(engine) as session:
+        session.exec(delete(Chunk).where(col(Chunk.file_id) == file_id))
+        for chunk in chunks:
+            chunk.source_id = source_id
+            chunk.file_id = file_id
+            chunk.char_count = len(chunk.text)
+            chunk.metadata_ = {
+                **(chunk.metadata_ or {}),
+                "file_id": file_id,
+                "source_id": source_id,
+            }
+        session.add_all(chunks)
+        session.commit()
+
+
 def save_document_source_from_storage_metadata(
     storage_metadata: dict[str, Any],
 ) -> DocumentSource:
@@ -518,7 +542,10 @@ def save_document_version(
     remote_etag: Optional[str] = None,
     metadata: Optional[dict] = None,
 ) -> DocumentVersion:
-    """Create a new document version record.
+    """Record the current version of a document.
+
+    A new version is created only when the content hash differs from the
+    current one. Otherwise the current version is marked as checked just now.
 
     Args:
         file_id: Specific document file ID
@@ -532,7 +559,7 @@ def save_document_version(
         metadata: Additional version metadata
 
     Returns:
-        DocumentVersion: Created version record
+        DocumentVersion: The current version record
     """
     with Session(engine) as session:
         # Get current version number for this file
@@ -542,6 +569,18 @@ def save_document_version(
             .order_by(DocumentVersion.version_number.desc())  # type: ignore[attr-defined]
         )
         latest_version = session.exec(statement).first()
+
+        if latest_version and latest_version.content_hash == content_hash:
+            # discovered_at is read as "last checked" by citation checks
+            latest_version.discovered_at = datetime.utcnow()
+            latest_version.remote_etag = remote_etag or latest_version.remote_etag
+            latest_version.remote_last_modified = (
+                remote_last_modified or latest_version.remote_last_modified
+            )
+            session.add(latest_version)
+            session.commit()
+            session.refresh(latest_version)
+            return latest_version
 
         version_number = (latest_version.version_number + 1) if latest_version else 1
 

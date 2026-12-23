@@ -60,7 +60,7 @@ with DAG(
     # Task 4: Load chunks to database
     load_db_task = BashOperator(
         task_id='load_chunks_to_db',
-        bash_command='greengovrag-cli db load-chunks --batch-size 100',
+        bash_command='greengovrag-cli db load-chunks',
     )
 
     # Task 5: Build vector store index

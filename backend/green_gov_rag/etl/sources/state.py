@@ -170,7 +170,7 @@ class StateLegislationSource(DocumentSource):
             url: Download URL
 
         Returns:
-            Document ID like "state_legislation_environmental_planning_nsw_epa_act"
+            Document ID like "epbc_act_3f2a9c0b1d4e5f67"
         """
         return self._generate_document_id(url)
 

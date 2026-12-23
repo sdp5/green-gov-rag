@@ -38,9 +38,9 @@ class ETLStorageAdapter:
     Provides a unified interface for document and chunk storage operations
     across different cloud providers (AWS S3, Azure Blob, local filesystem).
 
-    All paths use a consistent structure (matching local mode):
-    - Documents: {container}/inbound/{jurisdiction}/{category}/{topic}/{filename}
-    - Metadata: {container}/inbound/{jurisdiction}/{category}/{topic}/{filename}.metadata.json
+    Paths written by the ETL commands, the same for every backend:
+    - Documents: {container}/inbound/{document_id}{extension}
+    - Metadata: {container}/inbound/{document_id}{extension}.metadata.json
     - Chunks: {container}/chunks/{document_id}/{chunk_id}.json
     """
 
@@ -280,28 +280,27 @@ class ETLStorageAdapter:
         *,
         doc_id: str,
         prev_error_data: dict[str, Any] | None = None,
-        existing_hash: str | None = None,
         retries: int = 3,
         backoff: int = 2,
         refresh_metadata: bool = False,
     ) -> IngestResult:
         """Download a URL, validate, and store — unified path for all backends.
 
-        Implements lifecycle gating:
-        1. Existence + change detection (skip if unchanged)
+        Files are named after the document ID, and the new version replaces the
+        stored one only after it has been downloaded and validated.
+
+        1. Change detection (skip if unchanged)
         2. Failure history check (skip if 3+ same-reason failures)
-        3. Download with retries
+        3. Download to a temp file, with retries
         4. Content validation (zero-byte, error pages, truncated PDFs)
-        5. File type detection + extension fix
-        6. Store to backend (direct write for local, upload for cloud)
-        7. Write metadata sidecar
+        5. Hash comparison (skip if the content is the same after all)
+        6. Store the file, then its metadata sidecar
 
         Args:
             url: URL to download
             metadata: Document metadata dict (title, jurisdiction, category, topic, etc.)
             doc_id: Stable document identifier from source plugin
             prev_error_data: Previous error history from DB (for failure gating)
-            existing_hash: SHA256 of existing file (for change detection)
             retries: Number of download retry attempts
             backoff: Backoff multiplier for retries
             refresh_metadata: If True, rewrite metadata sidecar for existing files
@@ -309,163 +308,99 @@ class ETLStorageAdapter:
         Returns:
             IngestResult with outcome details for DB tracking
         """
-        jurisdiction = metadata.get("jurisdiction", "unknown")
-        category = metadata.get("category", "misc")
-        topic = metadata.get("topic", "general")
-        filename = safe_filename(url)
+        stored = self._find_stored(doc_id)
+        stored_hash = stored.get("sha256", "")
 
-        # Build storage key
-        doc_key = self._build_document_path(jurisdiction, category, topic, filename)
-        meta_key = self._build_metadata_path(jurisdiction, category, topic, filename)
-
-        # Resolve local path (non-None for LocalBackend, None for cloud)
-        local_path = self.storage.get_local_path(self.container, doc_key)
-
-        # --- Gate 1: Existence + change detection ---
-        file_exists = self.storage.file_exists(self.container, doc_key)
-        if file_exists:
-            if local_path and local_path.exists():
-                current_hash = existing_hash or sha256sum(local_path)
-                changed, remote_etag, remote_lm = check_remote_changed(
-                    url, current_hash, local_path
-                )
-            else:
-                # Cloud: can't do cheap change detection, assume unchanged
-                current_hash = existing_hash or ""
-                changed, remote_etag, remote_lm = False, None, None
-
-            if not changed:
-                # Unchanged — optionally refresh metadata sidecar
-                if refresh_metadata:
-                    enriched = self._build_sidecar_metadata(
-                        metadata,
-                        url,
-                        doc_id,
-                        doc_key,
-                        filename,
-                        content_hash=current_hash,
-                    )
-                    self._write_metadata_sidecar(meta_key, enriched)
-
-                return IngestResult(
-                    success=True,
-                    doc_id=doc_id,
-                    url=url,
-                    filename=filename,
-                    content_hash=current_hash,
-                    file_size_bytes=(
-                        local_path.stat().st_size
-                        if local_path and local_path.exists()
-                        else 0
-                    ),
-                    storage_path=doc_key,
-                    local_path=str(local_path) if local_path else None,
-                    change_type="unchanged",
-                    remote_etag=remote_etag,
-                    remote_last_modified=remote_lm,
-                    metadata=metadata,
-                )
-            else:
-                # Changed — delete stale file so download proceeds
-                if local_path and local_path.exists():
-                    local_path.unlink(missing_ok=True)
-                else:
-                    self.storage.delete_file(self.container, doc_key)
-
-        # --- Gate 2: Failure history ---
-        if check_needs_attention(prev_error_data):
-            reason = (prev_error_data or {}).get("failure_reason", "unknown")
+        def failed(change_type: str, reason: str, detail: str = "", attempts: int = 0):
+            # Keep the stored hash: the last good copy is still in place
             return IngestResult(
                 success=False,
                 doc_id=doc_id,
                 url=url,
-                filename=filename,
-                change_type="skipped_failure",
+                filename=stored.get("filename") or safe_filename(url),
+                content_hash=stored_hash,
+                change_type=change_type,
                 failure_reason=reason,
+                error_detail=detail,
+                attempts_this_run=attempts,
                 metadata=metadata,
             )
 
-        # --- Gate 3: Download ---
-        # Determine download target: local path directly, or temp file for cloud
-        if local_path is not None:
-            # Local mode: download directly to final path
-            local_path.parent.mkdir(parents=True, exist_ok=True)
-            dl_target = str(local_path)
-        else:
-            # Cloud mode: download to temp file for validation before upload
-            tmp = tempfile.NamedTemporaryFile(delete=False, suffix=f"_{filename}")
-            tmp.close()
-            dl_target = tmp.name
+        def unchanged(etag: str | None, last_modified: str | None, rewrite: bool):
+            key = stored["storage_path"]
+            if rewrite:
+                enriched = self._build_sidecar_metadata(
+                    metadata,
+                    url,
+                    doc_id,
+                    key,
+                    stored["filename"],
+                    content_hash=stored_hash,
+                    file_size=stored["size_bytes"],
+                    etag=etag or stored.get("etag"),
+                    last_modified=last_modified or stored.get("last_modified"),
+                )
+                self._write_metadata_sidecar(f"{key}.metadata.json", enriched)
+            local_path = self.storage.get_local_path(self.container, key)
+            return IngestResult(
+                success=True,
+                doc_id=doc_id,
+                url=url,
+                filename=stored["filename"],
+                content_hash=stored_hash,
+                file_size_bytes=stored["size_bytes"],
+                storage_path=key,
+                local_path=str(local_path) if local_path else None,
+                change_type="unchanged",
+                remote_etag=etag,
+                remote_last_modified=last_modified,
+                metadata=metadata,
+            )
 
+        etag: str | None = None
+        last_modified: str | None = None
+        if stored:
+            changed, etag, last_modified = check_remote_changed(url, stored)
+            if not changed:
+                return unchanged(etag, last_modified, rewrite=refresh_metadata)
+
+        if check_needs_attention(prev_error_data):
+            reason = (prev_error_data or {}).get("failure_reason", "unknown")
+            return failed("skipped_failure", reason)
+
+        tmp = tempfile.NamedTemporaryFile(delete=False)
+        tmp.close()
+        dl_path = Path(tmp.name)
         try:
-            result = download_file(url, dl_target, retries=retries, backoff=backoff)
-
+            result = download_file(url, tmp.name, retries=retries, backoff=backoff)
+            attempts = result.attempts_this_run
             if not result.success:
-                if local_path is None:
-                    Path(dl_target).unlink(missing_ok=True)
-                return IngestResult(
-                    success=False,
-                    doc_id=doc_id,
-                    url=url,
-                    filename=filename,
-                    change_type="new",
-                    failure_reason=result.failure_reason,
-                    error_detail=result.error_detail,
-                    attempts_this_run=result.attempts_this_run,
-                    metadata=metadata,
+                return failed(
+                    "new", result.failure_reason, result.error_detail, attempts
                 )
 
-            dl_path = Path(dl_target)
-
-            # --- Validate content ---
             validation_error = validate_downloaded_content(dl_path)
             if validation_error:
                 logger.warning(
                     "Content validation failed for %s: %s", url, validation_error
                 )
-                dl_path.unlink(missing_ok=True)
-                return IngestResult(
-                    success=False,
-                    doc_id=doc_id,
-                    url=url,
-                    filename=filename,
-                    change_type="new",
-                    failure_reason="content_invalid",
-                    error_detail=validation_error,
-                    attempts_this_run=result.attempts_this_run,
-                    metadata=metadata,
-                )
+                return failed("new", "content_invalid", validation_error, attempts)
 
-            # --- File type detection + extension fix ---
+            # Prefer the HEAD validators: the next check compares against HEAD
+            etag = etag or result.etag
+            last_modified = last_modified or result.last_modified
+            content_hash = sha256sum(dl_path)
+            if stored and content_hash == stored_hash:
+                return unchanged(etag, last_modified, rewrite=True)
+
+            filename = safe_filename(url)
             detected_ext = detect_file_type(dl_path)
             if detected_ext and not filename.lower().endswith(detected_ext):
-                new_filename = f"{filename}{detected_ext}"
-                if local_path is not None:
-                    # Local mode: rename in place, update key
-                    new_local = dl_path.parent / new_filename
-                    dl_path.rename(new_local)
-                    dl_path = new_local
-                    local_path = new_local
-                    doc_key = self._build_document_path(
-                        jurisdiction, category, topic, new_filename
-                    )
-                    meta_key = self._build_metadata_path(
-                        jurisdiction, category, topic, new_filename
-                    )
-                filename = new_filename
-                logger.info("Renamed to %s (detected: %s)", filename, detected_ext)
-
-            # --- Compute hash + size ---
-            content_hash = sha256sum(dl_path)
+                filename = f"{filename}{detected_ext}"
+            extension = detected_ext or Path(filename).suffix.lower()
+            doc_key = f"inbound/{doc_id}{extension}"
             file_size = dl_path.stat().st_size
 
-            # --- Store ---
-            if local_path is None:
-                # Cloud mode: upload from temp file, then clean up
-                self.storage.upload_file(dl_target, self.container, doc_key)
-                dl_path.unlink(missing_ok=True)
-
-            # --- Write metadata sidecar ---
             enriched = self._build_sidecar_metadata(
                 metadata,
                 url,
@@ -474,10 +409,20 @@ class ETLStorageAdapter:
                 filename,
                 content_hash=content_hash,
                 file_size=file_size,
+                etag=etag,
+                last_modified=last_modified,
             )
-            self._write_metadata_sidecar(meta_key, enriched)
+            self.storage.upload_file(tmp.name, self.container, doc_key)
+            self._write_metadata_sidecar(f"{doc_key}.metadata.json", enriched)
 
-            change = "updated" if file_exists else "new"
+            # The file type changed, so the old copy has a different name
+            if stored and stored["storage_path"] != doc_key:
+                self.storage.delete_file(self.container, stored["storage_path"])
+                self.storage.delete_file(
+                    self.container, f"{stored['storage_path']}.metadata.json"
+                )
+
+            local_path = self.storage.get_local_path(self.container, doc_key)
             return IngestResult(
                 success=True,
                 doc_id=doc_id,
@@ -487,16 +432,22 @@ class ETLStorageAdapter:
                 file_size_bytes=file_size,
                 storage_path=doc_key,
                 local_path=str(local_path) if local_path else None,
-                change_type=change,
-                attempts_this_run=result.attempts_this_run,
+                change_type="updated" if stored else "new",
+                attempts_this_run=attempts,
+                remote_etag=etag,
+                remote_last_modified=last_modified,
                 metadata=enriched,
             )
+        finally:
+            dl_path.unlink(missing_ok=True)
 
-        except Exception:
-            # Clean up temp file on unexpected error (cloud mode)
-            if local_path is None:
-                Path(dl_target).unlink(missing_ok=True)
-            raise
+    def _find_stored(self, doc_id: str) -> dict[str, Any]:
+        """Return the sidecar metadata of a stored document, or an empty dict."""
+        for extension in (".pdf", ".html", ".htm", ""):
+            key = f"inbound/{doc_id}{extension}"
+            if self.file_exists(key) and self.file_exists(f"{key}.metadata.json"):
+                return self.read_json(f"{key}.metadata.json")
+        return {}
 
     def _build_sidecar_metadata(
         self,
@@ -505,23 +456,26 @@ class ETLStorageAdapter:
         doc_id: str,
         storage_path: str,
         filename: str,
-        content_hash: str = "",
-        file_size: int = 0,
+        content_hash: str,
+        file_size: int,
+        etag: str | None = None,
+        last_modified: str | None = None,
     ) -> dict[str, Any]:
         """Build enriched metadata dict for sidecar JSON."""
         enriched = {
             **metadata,
             "document_id": doc_id,
+            "file_id": doc_id,  # name used by citation checks
             "source_pdf_url": url,
             "filename": filename,
             "storage_path": storage_path,
             "storage_provider": self.provider,
             "download_timestamp": datetime.now(timezone.utc).isoformat(),
+            "sha256": content_hash,
+            "size_bytes": file_size,
+            "etag": etag,
+            "last_modified": last_modified,
         }
-        if content_hash:
-            enriched["sha256"] = content_hash
-        if file_size:
-            enriched["size_bytes"] = file_size
         return enriched
 
     def _write_metadata_sidecar(self, meta_key: str, metadata: dict[str, Any]) -> None:
@@ -886,16 +840,8 @@ class ETLStorageAdapter:
         Returns:
             List of document metadata dictionaries
         """
-        # Build prefix based on filters (metadata alongside documents)
-        prefix_parts = ["inbound"]
-        if jurisdiction:
-            prefix_parts.append(jurisdiction.replace(" ", "_").lower())
-            if category:
-                prefix_parts.append(category.replace(" ", "_").lower())
-                if topic:
-                    prefix_parts.append(topic.replace(" ", "_").lower())
-
-        prefix = "/".join(prefix_parts) + "/"
+        prefix = "inbound/"
+        filters = {"jurisdiction": jurisdiction, "category": category, "topic": topic}
 
         # List metadata files (*.metadata.json)
         metadata_files = self.storage.list_files(self.container, prefix)
@@ -913,12 +859,17 @@ class ETLStorageAdapter:
                 file_obj.seek(0)
 
                 metadata = json.loads(file_obj.read().decode("utf-8"))
-                documents.append(metadata)
+                if all(
+                    str(metadata.get(field, "")).lower() == wanted.lower()
+                    for field, wanted in filters.items()
+                    if wanted
+                ):
+                    documents.append(metadata)
             except Exception as e:
                 logger.warning(f"Failed to load metadata from {meta_file}: {e}")
                 continue
 
-        logger.info(f"Listed {len(documents)} documents with prefix: {prefix}")
+        logger.info(f"Listed {len(documents)} documents matching {filters}")
         return documents
 
     def delete_document(self, document_id: str, metadata: dict[str, Any]) -> None:

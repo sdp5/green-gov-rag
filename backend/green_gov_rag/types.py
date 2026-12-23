@@ -680,6 +680,8 @@ class DownloadResult:
     status_code: int | None = None
     attempts_this_run: int = 0
     error_detail: str = ""
+    etag: str | None = None
+    last_modified: str | None = None
 
 
 @dataclass

@@ -393,13 +393,14 @@ class QdrantVectorStore(VectorStoreInterface):
         # Type ignore for Qdrant's complex union type - runtime works correctly
         filter_obj: Filter | None = Filter(must=conditions) if conditions else None  # type: ignore[arg-type]
 
-        # Delete using filter
-        result = self.client.delete(
+        # Qdrant doesn't report how many points a delete removed
+        deleted_count = self.client.count(
+            collection_name=self.collection_name, count_filter=filter_obj
+        ).count
+        self.client.delete(
             collection_name=self.collection_name,
             points_selector=filter_obj,
         )
-
-        deleted_count = getattr(result, "deleted", 0) if result else 0
         logger.info(
             f"Deleted {deleted_count} documents from Qdrant matching filters: {metadata_filters}"
         )

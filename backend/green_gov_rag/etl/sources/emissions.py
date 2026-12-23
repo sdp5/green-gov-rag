@@ -165,7 +165,7 @@ class EmissionsReportingSource(DocumentSource):
             url: Download URL
 
         Returns:
-            Document ID like "federal_environment_emissions_reporting_nger_guideline"
+            Document ID like "epbc_act_3f2a9c0b1d4e5f67"
         """
         return self._generate_document_id(url)
 

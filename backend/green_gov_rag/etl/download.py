@@ -167,6 +167,8 @@ def download_file(
                 success=True,
                 url=url,
                 attempts_this_run=attempt + 1,
+                etag=resp.headers.get("ETag"),
+                last_modified=resp.headers.get("Last-Modified"),
             )
 
         except requests.exceptions.HTTPError as e:
@@ -310,25 +312,21 @@ def detect_file_type(file_path: Path) -> str | None:
 
 def check_remote_changed(
     url: str,
-    local_hash: str,
-    local_path: Path,
+    stored: dict[str, Any],
 ) -> tuple[bool, str | None, str | None]:
-    """Check whether a remote file has changed vs. the local copy.
+    """Check whether a remote file may differ from the stored copy.
 
-    Uses a lightweight HEAD request (ETag / Last-Modified / Content-Length).
+    Sends a HEAD request and compares the first of ETag, Last-Modified and
+    size that is known on both sides. If nothing can be compared, the file is
+    reported as changed: the caller downloads it and compares hashes.
 
     Args:
         url: Remote download URL
-        local_hash: SHA256 of the local file
-        local_path: Path to the local file (for size comparison)
+        stored: Sidecar metadata of the stored copy
 
     Returns:
-        Tuple of (has_changed, remote_etag, remote_last_modified).
-        has_changed is True when re-download is needed.
+        Tuple of (may_have_changed, remote_etag, remote_last_modified).
     """
-    remote_etag: str | None = None
-    remote_last_modified: str | None = None
-
     try:
         head = requests.head(
             url,
@@ -336,40 +334,30 @@ def check_remote_changed(
             headers=DEFAULT_HTTP_HEADERS,
             allow_redirects=True,
         )
-        if head.status_code >= 400:
-            logger.debug(
-                "HEAD %s returned %s, assuming unchanged", url, head.status_code
-            )
-            return False, None, None
-
-        remote_etag = head.headers.get("ETag")
-        remote_last_modified = head.headers.get("Last-Modified")
-
-        # Quick heuristic: if Content-Length differs from local size, it changed
-        remote_size = head.headers.get("Content-Length")
-        if remote_size is not None:
-            try:
-                if int(remote_size) != local_path.stat().st_size:
-                    logger.info(
-                        "Size mismatch for %s (remote=%s, local=%s)",
-                        url,
-                        remote_size,
-                        local_path.stat().st_size,
-                    )
-                    return True, remote_etag, remote_last_modified
-            except (ValueError, OSError):
-                pass
-
-        # If server provides no useful headers, assume unchanged
-        if remote_size is None and remote_etag is None and remote_last_modified is None:
-            return False, None, None
-
-    except Exception as exc:
-        logger.warning("HEAD request failed for %s: %s — assuming unchanged", url, exc)
+    except requests.RequestException as exc:
+        logger.warning("HEAD request failed for %s: %s; keeping copy", url, exc)
         return False, None, None
 
-    # Size matched (or was absent) — assume unchanged
-    return False, remote_etag, remote_last_modified
+    if head.status_code in (405, 501):  # HEAD not supported, GET may be
+        return True, None, None
+    if head.status_code >= 400:
+        logger.warning("HEAD %s returned %s; keeping copy", url, head.status_code)
+        return False, None, None
+
+    etag = head.headers.get("ETag")
+    last_modified = head.headers.get("Last-Modified")
+    size = head.headers.get("Content-Length")
+    if head.headers.get("Content-Encoding"):
+        size = None  # size of the compressed body, not of the file
+
+    for remote, known in (
+        (etag, stored.get("etag")),
+        (last_modified, stored.get("last_modified")),
+        (size, stored.get("size_bytes")),
+    ):
+        if remote and known:
+            return str(remote) != str(known), etag, last_modified
+    return True, etag, last_modified
 
 
 # ---------------------------------------------------------------------------

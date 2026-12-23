@@ -132,11 +132,11 @@ class DocumentSource(ABC):
             url: Download URL for the document
 
         Returns:
-            Unique document identifier (e.g., "federal_legislation_epbc_act")
+            Unique document identifier (e.g., "epbc_act_3f2a9c...")
 
         Example:
             >>> source.get_document_id("https://legislation.gov.au/epbc/2025.pdf")
-            'federal_legislation_epbc_act_2025'
+            '2025_3f2a9c0b1d4e5f67'
         """
         pass
 
@@ -261,51 +261,26 @@ class DocumentSource(ABC):
         return errors
 
     def _generate_document_id(self, url: str) -> str:
-        """Generate document ID from metadata and URL.
+        """Generate the document ID used by every pipeline stage.
 
-        Default implementation creates ID from:
-        jurisdiction_category_topic_filename
-
-        Subclasses can override for custom ID generation.
+        The ID is derived from the URL alone, so editing an entry's title or
+        category never orphans its document. It names storage files, database
+        rows and vectors, so it contains only letters, digits and underscores.
 
         Args:
             url: Download URL
 
         Returns:
-            Document ID string
+            Readable filename slug plus a hash of the full URL
         """
         import hashlib
         import re
-        from pathlib import Path
-        from urllib.parse import urlparse
+        from pathlib import PurePosixPath
+        from urllib.parse import unquote, urlparse
 
-        # Extract metadata
-        jurisdiction = self.config.get("jurisdiction", "unknown")
-        category = self.config.get("category", "misc")
-        topic = self.config.get("topic", "general")
-
-        # Get filename from URL
-        parsed = urlparse(url)
-        filename = Path(parsed.path).stem
-
-        # Clean and normalize
-        parts = [jurisdiction, category, topic, filename]
-        cleaned_parts = []
-        for part in parts:
-            # Remove special characters, convert to lowercase
-            cleaned = re.sub(r"[^\w\s-]", "", part.lower())
-            cleaned = re.sub(r"[-\s]+", "_", cleaned)
-            cleaned_parts.append(cleaned)
-
-        # Create ID
-        doc_id = "_".join(cleaned_parts)
-
-        # Add hash suffix if ID too long
-        if len(doc_id) > 100:
-            url_hash = hashlib.sha256(url.encode()).hexdigest()[:8]
-            doc_id = doc_id[:90] + "_" + url_hash
-
-        return doc_id
+        stem = PurePosixPath(unquote(urlparse(url).path)).stem.lower()
+        slug = re.sub(r"[^a-z0-9]+", "_", stem).strip("_")[:60] or "document"
+        return f"{slug}_{hashlib.sha256(url.encode()).hexdigest()[:16]}"
 
     def _generate_destination_path(self, url: str, base_dir: str = "data/raw") -> str:
         """Generate destination path from metadata and URL.

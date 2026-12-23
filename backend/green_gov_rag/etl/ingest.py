@@ -12,6 +12,7 @@ import functools
 import json
 import logging
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -93,6 +94,19 @@ def _upsert_source_record(metadata: dict[str, Any], status: str = "completed"):
     )
 
 
+def _parse_http_date(value: str | None) -> datetime | None:
+    """Parse a Last-Modified header to naive UTC, as the database stores it."""
+    if not value:
+        return None
+    try:
+        parsed = parsedate_to_datetime(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo:
+        parsed = parsed.astimezone(timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
 def _build_error_message_json(
     result: DownloadResult | IngestResult,
     prev_error_data: dict[str, Any] | None,
@@ -168,6 +182,7 @@ def ingest_documents(
 
     factory = DocumentSourceFactory()
     document_ids: list[str] = []
+    seen_ids: set[str] = set()
     stats = {
         "downloaded": 0,
         "skipped": 0,
@@ -205,9 +220,21 @@ def ingest_documents(
                 try:
                     doc_id = source.get_document_id(url)
 
+                    if doc_id in seen_ids:
+                        logger.warning(
+                            "%s is listed more than once; ignoring it under %r",
+                            url,
+                            doc_config.get("title"),
+                        )
+                        print(
+                            f"⚠️  Already listed by an earlier entry, ignored "
+                            f"under '{doc_config.get('title')}': {url}"
+                        )
+                        continue
+                    seen_ids.add(doc_id)
+
                     # Fetch previous error data from DB for failure gating
                     prev_error_data = None
-                    existing_hash = None
                     try:
                         db_source_record = _upsert_source_record(
                             metadata, status="processing"
@@ -229,7 +256,6 @@ def ingest_documents(
                         metadata,
                         doc_id=doc_id,
                         prev_error_data=prev_error_data,
-                        existing_hash=existing_hash,
                         refresh_metadata=refresh_metadata,
                     )
 
@@ -318,6 +344,7 @@ def _handle_unchanged(
 
         db_file_record = save_document_file(
             source_id=db_source_record.id,
+            id=doc_id,
             filename=result.filename,
             file_url=url,
             content_hash=result.content_hash,
@@ -332,6 +359,7 @@ def _handle_unchanged(
             file_size_bytes=result.file_size_bytes,
             change_type="unchanged",
             remote_etag=result.remote_etag,
+            remote_last_modified=_parse_http_date(result.remote_last_modified),
         )
     except Exception as db_exc:
         logger.warning("Failed to upsert DB record for %s: %s", url, db_exc)
@@ -365,6 +393,7 @@ def _handle_success(
 
         db_file_record = save_document_file(
             source_id=db_source_record.id,
+            id=doc_id,
             filename=result.filename,
             file_url=url,
             content_hash=result.content_hash,
@@ -379,6 +408,8 @@ def _handle_success(
             source_url=url,
             file_size_bytes=result.file_size_bytes,
             change_type=result.change_type,
+            remote_etag=result.remote_etag,
+            remote_last_modified=_parse_http_date(result.remote_last_modified),
         )
     except Exception as db_exc:
         logger.warning("Failed to write DB record for %s: %s", url, db_exc)
@@ -411,9 +442,10 @@ def _handle_failure(
             db_source_record = _upsert_source_record(metadata, status="download_failed")
         save_document_file(
             source_id=db_source_record.id,
+            id=doc_id,
             filename=result.filename,
             file_url=url,
-            content_hash="",
+            content_hash=result.content_hash,
             status="download_failed",
             error_message=error_json,
         )

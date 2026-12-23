@@ -247,17 +247,14 @@ class MonitoringService:
 
             statement = (
                 select(DocumentVersion)
-                .where(DocumentVersion.source_id == doc_id)
+                .where(DocumentVersion.file_id == doc_id)
                 .order_by(desc(col(DocumentVersion.version_number)))
             )
             latest_version = session.exec(statement).first()
 
             if not latest_version:
-                # New document - create first version
+                # Ingest records the version once the document is downloaded
                 logger.info(f"New document discovered: {discovered.title}")
-                await self._create_document_version(
-                    session, doc_id, discovered, version_number=1, change_type="new"
-                )
                 return ChangeDetectionResult(
                     has_changed=True, change_type="new", confidence=1.0
                 )
@@ -267,30 +264,20 @@ class MonitoringService:
                 "url": latest_version.source_url,
                 "content_hash": latest_version.content_hash,
                 "last_checked": latest_version.discovered_at,
-                "metadata": latest_version.metadata_,
+                "last_modified": latest_version.remote_last_modified,
+                "metadata": {
+                    **(latest_version.metadata_ or {}),
+                    "etag": latest_version.remote_etag,
+                },
             }
 
             change_result = await source.check_for_updates(known_document)
 
             if change_result.has_changed:
-                # Document updated - create new version
+                # Ingest records the new version once it is downloaded
                 logger.info(
                     f"Document updated: {discovered.title} (confidence: {change_result.confidence})"
                 )
-                new_version = await self._create_document_version(
-                    session,
-                    doc_id,
-                    discovered,
-                    version_number=latest_version.version_number + 1,
-                    change_type="updated",
-                    change_result=change_result,
-                )
-
-                # Mark previous version as superseded
-                latest_version.is_current = False
-                latest_version.superseded_at = datetime.utcnow()
-                session.add(latest_version)
-                session.commit()
 
                 # Send notification if enabled
                 if self.notification_service:
@@ -300,7 +287,7 @@ class MonitoringService:
                             document_title=discovered.title,
                             source_url=discovered.url,
                             old_version=latest_version.version_number,
-                            new_version=new_version.version_number,
+                            new_version=latest_version.version_number + 1,
                             change_summary=change_result.details,
                             confidence_score=change_result.confidence,
                             discovered_at=datetime.utcnow(),
@@ -314,53 +301,6 @@ class MonitoringService:
                         logger.error(f"Failed to send notification: {e}", exc_info=True)
 
             return change_result
-
-    async def _create_document_version(
-        self,
-        session: Session,
-        doc_id: str,
-        discovered: DiscoveredDocument,
-        version_number: int,
-        change_type: str,
-        change_result: ChangeDetectionResult | None = None,
-    ) -> DocumentVersion:
-        """Create a new document version record.
-
-        Args:
-            session: Database session
-            doc_id: Document identifier
-            discovered: Discovered document metadata
-            version_number: Version number (1, 2, 3...)
-            change_type: 'new' or 'updated'
-            change_result: Optional change detection result
-
-        Returns:
-            Created DocumentVersion instance
-        """
-        # Calculate content hash if not provided
-        content_hash = discovered.content_hash or self._hash_url(discovered.url)
-
-        version = DocumentVersion(
-            document_id=doc_id,
-            version_number=version_number,
-            content_hash=content_hash,
-            source_url=discovered.url,
-            file_size_bytes=discovered.file_size_bytes,
-            change_type=change_type,
-            change_summary=change_result.details if change_result else None,
-            confidence_score=change_result.confidence if change_result else 1.0,
-            discovered_at=datetime.utcnow(),
-            remote_last_modified=discovered.last_modified,
-            metadata_=discovered.metadata,
-            status="discovered",
-            is_current=True,
-        )
-
-        session.add(version)
-        session.commit()
-        session.refresh(version)
-
-        return version
 
     def _generate_document_id(self, source: Any, url: str) -> str:
         """Generate unique document ID using source plugin (single source of truth).
@@ -384,17 +324,6 @@ class MonitoringService:
         content = f"{source.get_source_type()}:{url}".encode("utf-8")
         hash_hex = hashlib.sha256(content).hexdigest()[:16]
         return f"{source.get_source_type()}_{hash_hex}"
-
-    def _hash_url(self, url: str) -> str:
-        """Generate SHA256 hash of URL as fallback content hash.
-
-        Args:
-            url: Document URL
-
-        Returns:
-            SHA256 hash hex string
-        """
-        return hashlib.sha256(url.encode("utf-8")).hexdigest()
 
     async def get_monitoring_history(
         self,
@@ -442,7 +371,7 @@ class MonitoringService:
         with Session(engine) as session:
             statement = (
                 select(DocumentVersion)
-                .where(DocumentVersion.source_id == document_id)
+                .where(DocumentVersion.file_id == document_id)
                 .order_by(desc(col(DocumentVersion.version_number)))
             )
 

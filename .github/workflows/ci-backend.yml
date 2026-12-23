@@ -16,6 +16,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
+      # Fake credentials: settings and the embeddings client refuse to load
+      # without them, but nothing in CI calls these services
+      OPENAI_API_KEY: "sk-test-mock-key-for-ci"
+      AZURE_OPENAI_API_KEY: "test-mock-key-for-ci"
+      AZURE_OPENAI_ENDPOINT: "https://mock.openai.azure.com"
+
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -69,17 +77,12 @@ jobs:
 
       - name: Check migrations match the models
         working-directory: ./backend
-        env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
         run: alembic upgrade head && alembic check
 
       - name: Run tests
         working-directory: ./backend
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
           TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
-          # Mock OpenAI calls in tests (no API key needed)
-          OPENAI_API_KEY: "sk-test-mock-key-for-ci"
           MOCK_LLM: "true"
           # Use in-memory FAISS for tests (no persistent storage needed)
           VECTOR_STORE_TYPE: faiss

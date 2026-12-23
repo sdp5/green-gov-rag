@@ -75,7 +75,7 @@ class VectorStoreFactory:
         """Create FAISS vector store."""
         from green_gov_rag.rag.stores import FAISSVectorStore
 
-        index_path = kwargs.get("index_path") or settings.vector_store_path
+        index_path = kwargs.pop("index_path", None) or settings.vector_store_path
 
         return FAISSVectorStore(
             embeddings=embeddings,

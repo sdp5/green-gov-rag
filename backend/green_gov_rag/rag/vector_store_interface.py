@@ -34,11 +34,15 @@ class VectorStoreInterface(ABC):
         pass
 
     @abstractmethod
-    def build_store(self, chunks: list[dict]) -> None:
+    def build_store(
+        self, chunks: list[dict], batch_size: int = 100, recreate: bool = False
+    ) -> None:
         """Build vector store from list of chunks.
 
         Args:
             chunks: List of dicts with 'content' and 'metadata' keys
+            batch_size: Number of documents to process per batch
+            recreate: Replace any existing index instead of adding to it
         """
         pass
 

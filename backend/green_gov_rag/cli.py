@@ -832,6 +832,10 @@ def rag_index(
             f"[dim]Loaded {len(changed_doc_ids)} changed document IDs from {changed_files}[/dim]"
         )
 
+        if indexing_mode == "delta" and not changed_doc_ids:
+            console.print("[yellow]No changed documents. Skipping indexing.[/yellow]")
+            return
+
     console.print("[bold blue]Building vector search index...[/bold blue]")
     console.print(f"Vector store: {vector_store}")
     console.print(f"Embedding model: {embedding_model}")
@@ -965,7 +969,7 @@ def rag_index(
 
         else:
             # Full mode: Rebuild entire index
-            vs.build_store(all_chunks)
+            vs.build_store(all_chunks, recreate=True)
 
         # Write embedding metadata back to DB.
         # For FAISS: write positional embedding_index (insertion order == all_chunks order).

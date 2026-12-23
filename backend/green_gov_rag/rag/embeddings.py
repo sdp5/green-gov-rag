@@ -21,6 +21,31 @@ from langchain_core.embeddings import Embeddings
 from green_gov_rag.config import settings
 
 
+def validate_embedding_config(provider: str, model_name: str) -> None:
+    """Reject a model name that belongs to a different kind of provider.
+
+    Args:
+        provider: Embedding provider string.
+        model_name: Embedding model name.
+
+    Raises:
+        ValueError: If the provider cannot serve the model.
+    """
+    is_hub_model = "/" in model_name
+    is_openai_model = model_name.startswith("text-embedding-")
+    if (provider in ("azure_openai", "openai") and is_hub_model) or (
+        provider == "huggingface" and is_openai_model
+    ):
+        msg = (
+            f"EMBEDDING_PROVIDER={provider} cannot serve "
+            f"EMBEDDING_MODEL={model_name}. Set both to match, for example "
+            "azure_openai with text-embedding-3-large, or huggingface with "
+            "BAAI/bge-large-en-v1.5. Changing the model also requires "
+            "'greengovrag-cli rag index --mode full'."
+        )
+        raise ValueError(msg)
+
+
 def create_embeddings(
     provider: str | None = None,
     model_name: str | None = None,
@@ -37,9 +62,13 @@ def create_embeddings(
 
     Returns:
         A LangChain Embeddings instance.
+
+    Raises:
+        ValueError: If the provider is unsupported or cannot serve the model.
     """
     provider = (provider or settings.embedding_provider).lower()
     model_name = model_name or settings.embedding_model
+    validate_embedding_config(provider, model_name)
 
     if provider == "huggingface":
         try:

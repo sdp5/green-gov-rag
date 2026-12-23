@@ -342,8 +342,7 @@ jobs:
                   {\"name\": \"STORAGE_CONTAINER\", \"value\": \"$BUCKET\"},
                   {\"name\": \"VECTOR_STORE_TYPE\", \"value\": \"qdrant\"},
                   {\"name\": \"QDRANT_URL\", \"value\": \"$QDRANT_URL\"},
-                  {\"name\": \"QDRANT_API_KEY\", \"value\": \"${{ secrets.QDRANT_API_KEY }}\"},
-                  {\"name\": \"EMBEDDING_MODEL\", \"value\": \"${{ vars.EMBEDDING_MODEL }}\"}
+                  {\"name\": \"QDRANT_API_KEY\", \"value\": \"${{ secrets.QDRANT_API_KEY }}\"}
                 ],
                 \"command\": [
                   \"sh\", \"-c\",

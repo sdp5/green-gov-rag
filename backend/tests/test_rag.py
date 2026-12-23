@@ -135,7 +135,9 @@ def test_chunk_embedder_initialization():
     with patch("langchain_huggingface.HuggingFaceEmbeddings") as mock_hf:
         from green_gov_rag.rag.embeddings import ChunkEmbedder
 
-        embedder = ChunkEmbedder(provider="huggingface")
+        embedder = ChunkEmbedder(
+            provider="huggingface", model_name="BAAI/bge-large-en-v1.5"
+        )
         assert embedder.provider == "huggingface"
         mock_hf.assert_called_once()
 

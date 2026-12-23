@@ -119,12 +119,15 @@ class QdrantVectorStore(VectorStoreInterface):
         self.store.add_documents(docs)
         logger.info(f"Added {len(docs)} documents to Qdrant")
 
-    def build_store(self, chunks: list[dict], batch_size: int = 100) -> None:
+    def build_store(
+        self, chunks: list[dict], batch_size: int = 100, recreate: bool = False
+    ) -> None:
         """Build Qdrant collection from chunks using batched processing.
 
         Args:
             chunks: List of chunk dictionaries
             batch_size: Number of documents to process per batch (default: 100)
+            recreate: Drop the existing collection first, instead of adding to it
         """
         if (
             not hasattr(self, "LangChainQdrantVectorStore")
@@ -165,6 +168,7 @@ class QdrantVectorStore(VectorStoreInterface):
             api_key=self.api_key,
             collection_name=self.collection_name,
             prefer_grpc=False,  # Use HTTP for compatibility
+            force_recreate=recreate,
         )
         chunks_processed = len(first_batch)
         logger.info(
@@ -333,8 +337,10 @@ class QdrantVectorStore(VectorStoreInterface):
                     f"Qdrant vector store ready for collection '{self.collection_name}'"
                 )
             except Exception as e:
-                logger.warning(
-                    f"Could not initialize vector store for '{self.collection_name}': {e}"
+                logger.error(
+                    f"Could not initialize vector store for '{self.collection_name}': {e}. "
+                    "If the embedding model changed, rebuild the collection with "
+                    "'greengovrag-cli rag index --vector-store qdrant --mode full'."
                 )
                 self.store = None
         else:

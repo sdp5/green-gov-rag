@@ -57,12 +57,15 @@ class FAISSVectorStore(VectorStoreInterface):
         if self.index_path:
             self.persist()
 
-    def build_store(self, chunks: list[dict], batch_size: int = 100) -> None:
+    def build_store(
+        self, chunks: list[dict], batch_size: int = 100, recreate: bool = False
+    ) -> None:
         """Build vector store from chunks using batched processing.
 
         Args:
             chunks: List of chunk dictionaries
             batch_size: Number of documents to process per batch (default: 100)
+            recreate: Accepted for interface compatibility; FAISS always rebuilds
         """
         if not chunks:
             logger.warning("No chunks provided for indexing")

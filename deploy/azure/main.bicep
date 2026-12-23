@@ -58,8 +58,11 @@ param llmProvider string = 'azure'
 @description('LLM Model name')
 param llmModel string = 'gpt-5-mini'
 
-@description('Embedding Model')
-param embeddingModel string = 'BAAI/bge-large-en-v1.5'
+@description('Embedding provider (must be able to serve embeddingModel)')
+param embeddingProvider string = 'azure_openai'
+
+@description('Embedding model. With Azure OpenAI, also the deployment name')
+param embeddingModel string = 'text-embedding-3-large'
 
 @description('API Access Key for authentication')
 @secure()
@@ -468,10 +471,6 @@ resource apiContainerApp 'Microsoft.App/containerApps@2023-05-01' = {
               value: 'qdrant'
             }
             {
-              name: 'EMBEDDING_MODEL'
-              value: 'BAAI/bge-large-en-v1.5'
-            }
-            {
               name: 'CLOUD_PROVIDER'
               value: 'azure'
             }
@@ -522,6 +521,10 @@ resource apiContainerApp 'Microsoft.App/containerApps@2023-05-01' = {
               value: 'https://greengovrag.sundeep.id.au,https://greengovrag.au'
             }
             // Embedding Model
+            {
+              name: 'EMBEDDING_PROVIDER'
+              value: embeddingProvider
+            }
             {
               name: 'EMBEDDING_MODEL'
               value: embeddingModel
@@ -644,10 +647,6 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
               value: 'qdrant'
             }
             {
-              name: 'EMBEDDING_MODEL'
-              value: 'BAAI/bge-large-en-v1.5'
-            }
-            {
               name: 'CLOUD_PROVIDER'
               value: 'azure'
             }
@@ -686,6 +685,10 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
             {
               name: 'AZURE_OPENAI_API_VERSION'
               value: azureOpenaiApiVersion
+            }
+            {
+              name: 'EMBEDDING_PROVIDER'
+              value: embeddingProvider
             }
             {
               name: 'EMBEDDING_MODEL'

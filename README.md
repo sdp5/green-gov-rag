@@ -6,7 +6,7 @@
 
 [![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688.svg)](https://fastapi.tiangolo.com)
-[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
 [![Documentation](https://img.shields.io/badge/docs-MkDocs-blue)](https://docs.greengovrag.sundeep.id.au)
 
 [Documentation](https://docs.greengovrag.sundeep.id.au) • [Quick Start](#-quick-start) • [Contributing](#-contributing) • [Support](#-support)
@@ -150,7 +150,9 @@ See our [Development Setup Guide](https://docs.greengovrag.sundeep.id.au/contrib
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the GNU Affero General Public License v3.0 - see [LICENSE](LICENSE) for the full text, and [LICENSE.md](LICENSE.md) for data sources and dependencies.
+
+Self-hosting is free and encouraged.
 
 ## Acknowledgments
 

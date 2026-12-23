@@ -1,26 +1,16 @@
 # License
 
-## MIT License
+## AGPL-3.0
 
-Copyright © 2024-2025 Sundeep Anand
+Copyright © 2024-2026 Sundeep Anand
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+GreenGovRAG is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only).
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+Versions published before December 2026 were under the MIT License. Copies obtained under MIT stay under MIT.
 
 ## Third-Party Licenses
 
@@ -242,15 +232,16 @@ Query logs (if enabled) are used solely for:
 
 ## Commercial Use
 
-GreenGovRAG is free to use commercially under the MIT License. However:
+GreenGovRAG is free to use commercially under AGPL-3.0. However:
 
 1. **LLM Provider Costs**: Usage incurs costs from OpenAI/Azure/Bedrock/Anthropic
 2. **Cloud Infrastructure Costs**: AWS/Azure usage incurs cloud provider charges
-3. **No Warranty**: Software provided "as is" without warranty (see MIT License above)
+3. **No Warranty**: Software provided "as is" without warranty (see AGPL-3.0 above)
+4. **Sharing Changes**: If you run a modified version that people use over a network, you must offer them its source code
 
 ## Contributing
 
-By contributing to GreenGovRAG, you agree that your contributions will be licensed under the MIT License.
+By contributing to GreenGovRAG, you agree that your contributions will be licensed under AGPL-3.0.
 
 See [Contributor Guide](../contributor-guide/overview.md) for contribution process.
 
@@ -262,10 +253,10 @@ For licensing questions, contact:
 
 ## Full License Text
 
-The complete MIT License text is available at:
+The complete AGPL-3.0 text is available at:
 
-- **Repository**: https://github.com/sdp5/green-gov-rag/blob/main/LICENSE.md
-- **OSI**: https://opensource.org/licenses/MIT
+- **Repository**: https://github.com/sdp5/green-gov-rag/blob/main/LICENSE
+- **GNU**: https://www.gnu.org/licenses/agpl-3.0.html
 
 ---
 

@@ -2,21 +2,23 @@
 
 ## Software License
 
-The GreenGovRAG software (all code, configuration files, and documentation) is licensed under the MIT License:
+The GreenGovRAG software (all code, configuration files, and documentation) is licensed under the GNU Affero General Public License, version 3 (AGPL-3.0-only). The full text is in [LICENSE](LICENSE).
 
-**Copyright (c) 2025 Sundeep Anand**
+**Copyright (c) 2025-2026 Sundeep Anand**
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation.
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+In short: anyone can use, change, share and self-host it. If you run a modified version that people use over a network, you must offer them its source code.
+
+Versions published before December 2026 were under the MIT License. Copies obtained under MIT stay under MIT.
 
 ---
 
 ## Data Source Licenses
 
-**IMPORTANT**: The data retrieved and processed by GreenGovRAG comes from various Australian Government sources. The software itself (code) is licensed under MIT, but the **data content** is subject to the following licenses:
+**IMPORTANT**: The data retrieved and processed by GreenGovRAG comes from various Australian Government sources. The software itself (code) is licensed under AGPL-3.0, but the **data content** is subject to the following licenses:
 
 ### Australian Government Open Data
 
@@ -117,7 +119,7 @@ While GreenGovRAG attempts to retrieve and present accurate information:
 - Always verify critical information with official sources
 
 ### Liability Limitation
-In addition to the MIT License warranty disclaimer, users acknowledge:
+In addition to the AGPL-3.0 warranty disclaimer, users acknowledge:
 - The developer is not liable for decisions made based on system outputs
 - Users must independently verify all regulatory compliance requirements
 - The system is provided for informational purposes only
@@ -169,7 +171,7 @@ If you use GreenGovRAG in research or other projects, please cite:
   title = {GreenGovRAG: AI-Powered Australian Environmental Regulation Assistant},
   year = {2025},
   url = {https://github.com/sdp5/green-gov-rag},
-  license = {MIT (software), CC BY 3.0 AU (data)}
+  license = {AGPL-3.0-only (software), CC BY 3.0 AU (data)}
 }
 ```
 

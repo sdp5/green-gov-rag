@@ -227,7 +227,7 @@ We welcome contributions! See the [Contributor Guide](contributor-guide/overview
 - **GitHub Repository:** https://github.com/sdp5/green-gov-rag
 - **Project Board:** https://github.com/sdp5/green-gov-rag/projects
 - **Changelog:** [View release history](about/changelog.md)
-- **License:** [MIT License](about/license.md)
+- **License:** [AGPL-3.0](about/license.md)
 
 ## About
 

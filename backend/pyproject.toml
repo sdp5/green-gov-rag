@@ -1,6 +1,6 @@
 [build-system]
 requires = [
-    "setuptools>=60",
+    "setuptools>=77",
     "wheel",
     "setuptools-scm[toml]>=8.0",
 ]
@@ -23,6 +23,7 @@ name = "green_gov_rag"
 dynamic = ["version"]
 description = "An AI Assistant for Navigating Australian Environmental & Planning Regulations."
 readme = "README.md"
+license = "AGPL-3.0-only"
 license-files = ["LICEN[CS]E*"]
 authors = [
     {name = "Sundeep Anand", email = "contact@sundeep.id.au"},

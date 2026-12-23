@@ -175,7 +175,7 @@ See [GitHub Contributors](https://github.com/sdp5/green-gov-rag/graphs/contribut
 
 Copyright © 2025-2026 Sundeep Anand
 
-This project is licensed under the MIT License - see the [LICENSE](license.md) file for details.
+This project is licensed under the GNU Affero General Public License v3.0 - see the [LICENSE](license.md) file for details.
 
 ---
 

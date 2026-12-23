@@ -178,3 +178,15 @@ def test_federal_legislation_is_not_pinned_to_a_date():
     links = re.findall(r"- (https://www\.legislation\.gov\.au/\S+)", config)
     assert links
     assert [link for link in links if "/latest/text/original/pdf" not in link] == []
+
+
+def test_state_legislation_is_not_pinned_to_an_old_version():
+    """As-made and dated links serve law without its later amendments."""
+    config = (REPO_ROOT / "backend/configs/documents_config.yml").read_text("utf-8")
+    links = re.findall(
+        r"- (https://\S*legislation\.(?:nsw|qld|sa)\.gov\.au/\S+)", config
+    )
+    assert links
+    pinned = [x for x in links if re.search(r"/asmade/|/\d{4}[-.]\d\d[-.]\d\d/", x)]
+    assert pinned == []
+    assert len(links) == len(set(links))

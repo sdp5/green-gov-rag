@@ -264,7 +264,7 @@ For licensing questions, contact:
 
 The complete MIT License text is available at:
 
-- **Repository**: https://github.com/sdp5/green-gov-rag/blob/main/LICENSE
+- **Repository**: https://github.com/sdp5/green-gov-rag/blob/main/LICENSE.md
 - **OSI**: https://opensource.org/licenses/MIT
 
 ---

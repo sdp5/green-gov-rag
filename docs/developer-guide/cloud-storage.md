@@ -1077,5 +1077,5 @@ pip install apache-airflow-providers-microsoft-azure>=8.4.0
 
 For issues or questions:
 - **GitHub Issues**: https://github.com/sdp5/green-gov-rag/issues
-- **Documentation**: https://green-gov-rag.github.io
+- **Documentation**: https://docs.greengovrag.sundeep.id.au
 - **Contact**: contact@sundeep.id.au

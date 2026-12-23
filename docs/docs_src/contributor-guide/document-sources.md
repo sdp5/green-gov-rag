@@ -294,7 +294,7 @@ The factory automatically selects the correct plugin based on your metadata:
 ### External Resources
 - [Australian Legislation](https://www.legislation.gov.au/)
 - [Clean Energy Regulator](https://cer.gov.au/)
-- [ABS LGA Boundaries](https://www.abs.gov.au/statistics/mapping/geo-boundaries)
+- [ABS LGA Boundaries](https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026/access-and-downloads/digital-boundary-files)
 - [BeautifulSoup Documentation](https://www.crummy.com/software/BeautifulSoup/bs4/doc/)
 - [aiohttp Documentation](https://docs.aiohttp.org/)
 

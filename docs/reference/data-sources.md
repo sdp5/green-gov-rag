@@ -7,7 +7,7 @@
 | EPBC Act | Legislation | https://www.legislation.gov.au/Series/C2004A00485 |
 | Environment Protection Australia | Reform updates | https://www.dcceew.gov.au/environment/epbc/epbc-act-reform |
 | National Construction Code | Building standards | https://ncc.abcb.gov.au/ |
-| Clean Energy Regulator | Emissions guidelines | https://www.cleanenergyregulator.gov.au/ |
+| Clean Energy Regulator | Emissions guidelines | https://cer.gov.au/ |
 | Energy Infrastructure Commissioner | Wind/solar rules | https://www.aeic.gov.au/ |
 
 ## State Sources
@@ -27,7 +27,7 @@
 |--------|-----|
 | Planning Portal | https://www.planningportal.nsw.gov.au/ |
 | Biodiversity Offsets Scheme | https://www.environment.nsw.gov.au/topics/animals-and-plants/biodiversity-offsets-scheme |
-| EIA Guidance | https://www.planning.nsw.gov.au/policy-and-legislation/environmental-impact-assessment |
+| EIA Guidance | https://www.planning.nsw.gov.au/policy-and-legislation/planning-reforms/rapid-assessment-framework/improving-assessment-guidance |
 
 ### Victoria
 
@@ -57,7 +57,7 @@
 
 | Dataset | Type | Source |
 |---------|------|--------|
-| ABS Boundaries | LGA/SA2 shapefiles | https://www.abs.gov.au/statistics/mapping/geo-boundaries |
+| ABS Boundaries | LGA/SA2 shapefiles | https://www.abs.gov.au/statistics/standards/australian-statistical-geography-standard-asgs-edition-3/jul2021-jun2026/access-and-downloads/digital-boundary-files |
 | Data.gov.au | Biodiversity, land use | https://data.gov.au |
 | National Map | Zoning, climate overlays | https://nationalmap.gov.au/ |
 

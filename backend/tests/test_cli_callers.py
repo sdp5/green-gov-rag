@@ -72,7 +72,7 @@ def _invalid_usages(command_line: str) -> list[str]:
 
 def test_callers_are_found():
     """Guard against the globs silently matching nothing."""
-    assert len(CALLERS) >= 8
+    assert len(CALLERS) >= 7
 
 
 @pytest.mark.parametrize("path", CALLERS, ids=lambda p: str(p.relative_to(REPO_ROOT)))
@@ -95,8 +95,8 @@ CHAINED = [
 
 
 def test_chained_callers_are_found():
-    """Four ETL workflows and the Azure template chain every stage."""
-    assert len(CHAINED) == 5
+    """Two ETL workflows and the Azure template chain every stage."""
+    assert len(CHAINED) == 3
 
 
 @pytest.mark.parametrize("path", CHAINED, ids=lambda p: str(p.relative_to(REPO_ROOT)))

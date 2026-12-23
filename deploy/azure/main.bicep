@@ -20,8 +20,8 @@
 // Recommended usage: 8 hrs/day for cost optimization
 //
 // Delta Indexing:
-// - Monitoring workflow uploads changed_files.json to blob storage
-// - ETL job reads it and runs: rag index --changed-files --mode delta
+// - Ingest detects changed documents, and the load step lists their IDs
+// - rag index reads that list and updates only those documents
 // - Only re-indexes changed documents (5-20 min vs 60 min full reindex)
 
 @description('Project name used for resource naming')
@@ -701,65 +701,6 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
   }
 }
 
-// Monitoring Job - Check for document changes
-resource monitoringJob 'Microsoft.App/jobs@2023-05-01' = {
-  name: '${resourcePrefix}-monitoring-job'
-  location: location
-  properties: {
-    environmentId: containerAppEnv.id
-    configuration: {
-      triggerType: 'Manual'
-      replicaTimeout: 1800  // 30 minutes for monitoring
-      replicaRetryLimit: 1
-      secrets: [
-        {
-          name: 'storage-connection-string'
-          value: 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=core.windows.net'
-        }
-      ]
-    }
-    template: {
-      containers: [
-        {
-          name: 'backend'
-          image: 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'  // Placeholder - updated via GitHub Actions
-          resources: {
-            cpu: json('0.5')  // 0.5 vCPU for lightweight monitoring
-            memory: '1Gi'
-          }
-          command: [
-            'python'
-            '-m'
-            'green_gov_rag.cli'
-            'etl'
-            'monitor'
-            '--format'
-            'json'
-          ]
-          env: [
-            {
-              name: 'CLOUD_PROVIDER'
-              value: 'azure'
-            }
-            {
-              name: 'CLOUD_REGION'
-              value: location
-            }
-            {
-              name: 'STORAGE_CONTAINER'
-              value: 'documents'
-            }
-            {
-              name: 'AZURE_STORAGE_CONNECTION_STRING'
-              secretRef: 'storage-connection-string'
-            }
-          ]
-        }
-      ]
-    }
-  }
-}
-
 // =====================================================================
 // Outputs
 // =====================================================================
@@ -776,4 +717,3 @@ output qdrantVMName string = qdrantVM.name
 output logAnalyticsWorkspaceId string = logAnalytics.id
 output containerAppEnvironmentId string = containerAppEnv.id
 output etlJobName string = etlJob.name
-output monitoringJobName string = monitoringJob.name

@@ -59,7 +59,8 @@ dependencies = [
     "shapely ~= 2.0.7",
     "slowapi ~= 0.1.9",
     "sqlalchemy ~= 2.0.44",
-    "sqlmodel ~= 0.0.27",
+    # 0.0.45 rejects datetimes without a timezone, which the models still use
+    "sqlmodel ~= 0.0.27, < 0.0.45",
     "typer ~= 0.16.1",
     "unstructured ~= 0.16.0",
     "uvicorn[standard] ~= 0.35.0",

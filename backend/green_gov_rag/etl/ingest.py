@@ -20,11 +20,17 @@ import yaml
 
 from green_gov_rag.config import settings
 from green_gov_rag.etl.db_writer import (
+    delete_document_file,
     get_existing_file_error_data,
     save_document_file,
     save_document_source,
     save_document_version,
 )
+from green_gov_rag.etl.legislation import (
+    dropped_volume_candidates,
+    resolve_download_url,
+)
+from green_gov_rag.etl.sources.base import DocumentSource as DocumentSourcePlugin
 from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
 from green_gov_rag.models.document import DocumentSource
 from green_gov_rag.types import (
@@ -138,6 +144,27 @@ def _build_error_message_json(
     )
 
 
+def _remove_dropped_volumes(
+    adapter: ETLStorageAdapter,
+    source: DocumentSourcePlugin,
+    configured_url: str,
+    resolved: list[tuple[str, str]],
+) -> None:
+    """Remove volumes that the current compilation no longer has.
+
+    Their text is no longer law, so it must also leave the vector index.
+    """
+    current = [stable_url for stable_url, _ in resolved]
+    for link in dropped_volume_candidates(configured_url, current):
+        doc_id = source.get_document_id(link)
+        if adapter.is_stored(doc_id):
+            # Listed first, so an interrupted removal still reaches the index
+            adapter.write_changed_docs(adapter.read_changed_docs() | {doc_id})
+            delete_document_file(doc_id)
+            adapter.remove_document(doc_id)
+            print(f"🗑️  Removed, no longer published: {link} (ID: {doc_id})")
+
+
 # ---------------------------------------------------------------------------
 # Main orchestrator
 # ---------------------------------------------------------------------------
@@ -217,9 +244,20 @@ def ingest_documents(
             urls = source.get_download_urls()
             metadata = source.get_metadata()
 
-            for url in urls:
+            downloads: list[tuple[str, str]] = []
+            for configured_url in urls:
                 try:
-                    doc_id = source.get_document_id(url)
+                    resolved = resolve_download_url(configured_url)
+                    downloads.extend(resolved)
+                    _remove_dropped_volumes(adapter, source, configured_url, resolved)
+                except Exception as e:
+                    logger.error("Failed to look up %s: %s", configured_url, e)
+                    print(f"❌ Lookup failed, keeping any stored copy: {e}")
+                    stats["errors"] += 1
+
+            for stable_url, url in downloads:
+                try:
+                    doc_id = source.get_document_id(stable_url)
 
                     if doc_id in seen_ids:
                         logger.warning(

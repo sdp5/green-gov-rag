@@ -6,7 +6,6 @@ RAG operations, and metadata tagging for Australian ESG/NGER documents.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -18,7 +17,6 @@ from rich.table import Table
 from sqlmodel import Session, select
 
 # Import all required modules at the top
-from green_gov_rag.api.services.monitoring_service import MonitoringService
 from green_gov_rag.config import settings
 from green_gov_rag.etl import ingest
 from green_gov_rag.etl.chunker import TextChunker
@@ -35,7 +33,7 @@ from green_gov_rag.etl.metadata_tagger import MetadataTagger
 from green_gov_rag.etl.parsers import parse_file_structured
 from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
 from green_gov_rag.etl.pipeline import EnhancedETLPipeline
-from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
+from green_gov_rag.etl.storage_adapter import CHANGED_DOCS_KEY, ETLStorageAdapter
 from green_gov_rag.models.base import engine
 from green_gov_rag.models.chunk import Chunk
 from green_gov_rag.rag.embeddings import ChunkEmbedder
@@ -69,9 +67,6 @@ app.add_typer(rag_app, name="rag")
 app.add_typer(db_app, name="db")
 
 console = Console()
-
-# Documents loaded into the database but not yet into the vector index
-CHANGED_DOCS_KEY = "chunks/changed_docs.json"
 
 
 def _exit_if_failed(failed: list[str]) -> None:
@@ -120,21 +115,6 @@ def _chunks_fingerprint(chunks: list[tuple[str, dict]]) -> str:
         for text, metadata in chunks
     ]
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
-
-
-def _read_changed_docs(adapter: ETLStorageAdapter) -> set[str]:
-    """Return the IDs of documents waiting to be indexed."""
-    if not adapter.file_exists(CHANGED_DOCS_KEY):
-        return set()
-    return set(adapter.read_json(CHANGED_DOCS_KEY).get("changed_document_ids", []))
-
-
-def _write_changed_docs(adapter: ETLStorageAdapter, doc_ids: set[str]) -> None:
-    """Save the IDs of documents waiting to be indexed."""
-    adapter.write_json(
-        CHANGED_DOCS_KEY,
-        {"changed_document_ids": sorted(doc_ids), "total_changed": len(doc_ids)},
-    )
 
 
 # ============================================================================
@@ -537,195 +517,6 @@ def etl_tag_metadata(
     _exit_if_failed(failed)
 
 
-@etl_app.command("monitor")
-def etl_monitor(
-    output_format: str = typer.Option(
-        "json",
-        "--format",
-        "-f",
-        help="Output format: json, table, or summary",
-    ),
-    trigger_etl: bool = typer.Option(
-        False,
-        "--trigger-etl/--no-trigger",
-        help="Automatically trigger ETL pipeline if changes detected",
-    ),
-) -> None:
-    """Monitor document sources for new or updated documents.
-
-    Checks all registered document sources for changes and reports
-    discovered documents. Can optionally trigger ETL pipeline automatically.
-
-    Example:
-    -------
-        greengovrag-cli etl monitor --format table
-        greengovrag-cli etl monitor --trigger-etl
-
-    """
-    console.print("[bold blue]Monitoring document sources...[/bold blue]")
-
-    # Run monitoring service
-    service = MonitoringService()
-    loop = asyncio.get_event_loop()
-    results = loop.run_until_complete(service.monitor_all_sources())
-
-    # Display results based on format
-    if output_format == "json":
-        console.print(json.dumps(results, indent=2))
-    elif output_format == "table":
-        # Create summary table
-        table = Table(title="Document Monitoring Results")
-        table.add_column("Source", style="cyan")
-        table.add_column("Status", style="magenta")
-        table.add_column("Discovered", style="green")
-        table.add_column("Updated", style="yellow")
-        table.add_column("Unchanged", style="dim")
-        table.add_column("Duration", style="blue")
-
-        for source_result in results.get("source_results", []):
-            table.add_row(
-                source_result.get("source_type", "Unknown"),
-                source_result.get("status", "unknown"),
-                str(source_result.get("documents_discovered", 0)),
-                str(source_result.get("documents_updated", 0)),
-                str(source_result.get("documents_unchanged", 0)),
-                f"{source_result.get('duration_seconds', 0):.2f}s",
-            )
-
-        console.print(table)
-    else:  # summary
-        console.print("\n[bold]Summary:[/bold]")
-        console.print(f"  Sources checked: {results.get('sources_checked', 0)}")
-        console.print(f"  Sources failed: {results.get('sources_failed', 0)}")
-        console.print(
-            f"  Documents discovered: [green]{results.get('total_discovered', 0)}[/green]"
-        )
-        console.print(
-            f"  Documents updated: [yellow]{results.get('total_updated', 0)}[/yellow]"
-        )
-        console.print(
-            f"  Documents unchanged: [dim]{results.get('total_unchanged', 0)}[/dim]"
-        )
-
-    # Check if changes detected
-    total_changes = results.get("total_discovered", 0) + results.get("total_updated", 0)
-
-    if total_changes > 0:
-        console.print(
-            f"\n[bold green]✓ Found {total_changes} document changes[/bold green]"
-        )
-
-        if trigger_etl:
-            console.print("\n[bold blue]Triggering ETL pipeline...[/bold blue]")
-
-            pipeline = EnhancedETLPipeline(enable_auto_tagging=True)
-            config_path = "configs/documents_config.yml"
-
-            console.print("Step 1: Loading and parsing documents...")
-            documents = pipeline.load_and_parse_documents(config_path)
-            console.print(f"  ✓ Loaded {len(documents)} documents")
-
-            console.print("Step 2: Auto-tagging with ESG metadata...")
-            documents = pipeline.auto_tag_documents(documents)
-            console.print(f"  ✓ Tagged {len(documents)} documents")
-
-            console.print("Step 3: Chunking documents...")
-            chunks = pipeline.chunk_documents(documents)
-            console.print(f"  ✓ Created {len(chunks)} chunks")
-
-            # Step 4: Delete stale vectors and re-index changed documents
-            # Collect changed document IDs from monitoring results
-            changed_doc_ids: set[str] = set()
-            for source_result in results.get("source_results", []):
-                for doc in source_result.get("changed_documents", []):
-                    doc_id = doc.get("document_id") or doc.get("id")
-                    if doc_id:
-                        changed_doc_ids.add(str(doc_id))
-
-            # Also capture IDs reported at the top level
-            for doc_id in results.get("changed_document_ids", []):
-                changed_doc_ids.add(str(doc_id))
-
-            vector_store_type = settings.vector_store_type.value
-            console.print(
-                f"Step 4: Updating vector index ({vector_store_type}, delta mode)..."
-            )
-
-            if vector_store_type == "faiss":
-                console.print(
-                    "[yellow]⚠ FAISS does not support deletion. "
-                    "Run 'greengovrag-cli rag index --mode full' to rebuild the index.[/yellow]"
-                )
-            else:
-                store_kwargs: dict = {}
-                if vector_store_type == "qdrant":
-                    store_kwargs["collection_name"] = "greengovrag"
-                    if settings.qdrant_url:
-                        store_kwargs["url"] = settings.qdrant_url
-                    if settings.qdrant_api_key:
-                        store_kwargs["api_key"] = settings.qdrant_api_key
-
-                try:
-                    embedder = ChunkEmbedder(model_name=settings.embedding_model)
-                    vs = create_vector_store(
-                        embeddings=embedder.embedder,
-                        store_type=vector_store_type,
-                        **store_kwargs,
-                    )
-
-                    if changed_doc_ids:
-                        console.print(
-                            f"  [dim]Deleting old vectors for {len(changed_doc_ids)} changed document(s)...[/dim]"
-                        )
-                        total_deleted = 0
-                        for doc_id in changed_doc_ids:
-                            # A failure must stop here: adding would duplicate
-                            total_deleted += vs.delete_by_metadata(
-                                {"document_id": doc_id}
-                            )
-
-                        console.print(f"  ✓ Deleted {total_deleted} stale chunks")
-                    else:
-                        console.print(
-                            "  [dim]No changed document IDs in monitoring results — skipping deletion[/dim]"
-                        )
-
-                    console.print(
-                        "  [dim]Adding updated chunks to vector store...[/dim]"
-                    )
-                    # The rest are already indexed, and were not deleted above
-                    changed_chunks = [
-                        chunk
-                        for chunk in chunks
-                        if chunk["metadata"].get("document_id") in changed_doc_ids
-                    ]
-                    vs.add_chunks(changed_chunks)
-                    console.print(f"  ✓ Indexed {len(changed_chunks)} chunks")
-
-                except Exception as e:
-                    console.print(f"  [red]✗ Vector index update failed: {e}[/red]")
-                    console.print(
-                        "  [dim]Tip: Run 'greengovrag-cli rag index --mode full' to rebuild manually[/dim]"
-                    )
-                    raise typer.Exit(1)
-
-            console.print("[bold green]✓ ETL Pipeline completed![/bold green]")
-        else:
-            console.print(
-                "\n[dim]Tip: Use --trigger-etl to automatically run ETL pipeline[/dim]"
-            )
-    else:
-        console.print("\n[dim]No changes detected[/dim]")
-
-    sources_failed = results.get("sources_failed", 0)
-    if sources_failed:
-        console.print(f"[red]✗ {sources_failed} source(s) failed[/red]")
-        raise typer.Exit(1)
-    if not results.get("sources_checked", 0):
-        console.print("[red]✗ No sources are registered; nothing was checked[/red]")
-        raise typer.Exit(1)
-
-
 @etl_app.command("pipeline")
 def etl_pipeline(
     config_path: str = typer.Option(
@@ -1021,7 +812,8 @@ def rag_index(
             f"[dim]Delta mode: Processed {processed_files} changed files, skipped {skipped_files} unchanged files[/dim]"
         )
 
-    if not all_chunks:
+    # A delta may only have to delete documents that were removed
+    if not all_chunks and indexing_mode == "full":
         console.print("[red]✗ No chunks found in chunks/[/red]")
         raise typer.Exit(1)
 
@@ -1065,7 +857,8 @@ def rag_index(
 
             # Add new chunks (only for changed documents)
             console.print("[dim]Adding updated chunks...[/dim]")
-            vs.add_chunks(all_chunks)
+            if all_chunks:
+                vs.add_chunks(all_chunks)
 
         else:
             # Full mode: Rebuild entire index
@@ -1119,7 +912,7 @@ def rag_index(
 
         # Everything pending is now indexed
         if indexing_mode == "full" or changed_files == CHANGED_DOCS_KEY:
-            _write_changed_docs(adapter, set())
+            adapter.write_changed_docs(set())
 
     except Exception as e:
         console.print(f"[red]✗ Failed to build vector store: {e}[/red]")
@@ -1380,7 +1173,7 @@ def load_chunks() -> None:
     total_chunks = 0
     changed_count = 0
     failed: list[str] = []
-    pending = _read_changed_docs(adapter)  # not indexed yet, from earlier runs
+    pending = adapter.read_changed_docs()  # not indexed yet, from earlier runs
 
     for chunk_key in chunk_keys:
         chunk_name = Path(chunk_key).name
@@ -1457,7 +1250,7 @@ def load_chunks() -> None:
                 changed_count += 1
                 # Recorded first, so a crash can't leave a change unindexed
                 pending.add(file_id)
-                _write_changed_docs(adapter, pending)
+                adapter.write_changed_docs(pending)
 
                 new_chunks = []
                 for i, chunk in enumerate(data):
@@ -1544,7 +1337,7 @@ def load_chunks() -> None:
         f"{total_documents} documents[/bold green]"
     )
 
-    _write_changed_docs(adapter, pending)
+    adapter.write_changed_docs(pending)
     console.print(
         f"[dim]{changed_count} document(s) changed, {len(pending)} waiting to be "
         f"indexed[/dim]"

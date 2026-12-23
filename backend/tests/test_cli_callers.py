@@ -170,3 +170,11 @@ def test_legislation_links_match_their_entry():
         if (target := register_id.search(url)) and target[1] != source[1]
     ]
     assert mismatched == []
+
+
+def test_federal_legislation_is_not_pinned_to_a_date():
+    """A dated link keeps serving the old law after an amendment."""
+    config = (REPO_ROOT / "backend/configs/documents_config.yml").read_text("utf-8")
+    links = re.findall(r"- (https://www\.legislation\.gov\.au/\S+)", config)
+    assert links
+    assert [link for link in links if "/latest/text/original/pdf" not in link] == []

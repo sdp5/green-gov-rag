@@ -465,6 +465,17 @@ def replace_chunks(source_id: str, file_id: str, chunks: list[Chunk]) -> None:
         session.commit()
 
 
+def delete_document_file(file_id: str) -> None:
+    """Delete a file's record, with its chunks and version history."""
+    with Session(engine) as session:
+        session.exec(delete(Chunk).where(col(Chunk.file_id) == file_id))
+        session.exec(
+            delete(DocumentVersion).where(col(DocumentVersion.file_id) == file_id)
+        )
+        session.exec(delete(DocumentFile).where(col(DocumentFile.id) == file_id))
+        session.commit()
+
+
 def save_document_source_from_storage_metadata(
     storage_metadata: dict[str, Any],
 ) -> DocumentSource:

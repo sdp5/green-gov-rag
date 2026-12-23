@@ -674,7 +674,7 @@ sources:
 
 **Option B: Auto-Discovery with Scrapers**
 ```python
-class EPAMonitor(MonitorableSource):
+class EPASource(DocumentSource):
     """Automatically discover new EPA documents."""
     
     def discover_documents(self) -> List[DocumentMetadata]:

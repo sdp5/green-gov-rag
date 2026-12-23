@@ -7,7 +7,7 @@ fit together rather than in any single stage.
 
 from __future__ import annotations
 
-import asyncio
+import json
 from unittest.mock import patch
 
 import fitz
@@ -20,19 +20,17 @@ from sqlmodel import Session, SQLModel, create_engine, select
 from typer.testing import CliRunner
 
 from green_gov_rag import cli
-from green_gov_rag.api.services import monitoring_service
 from green_gov_rag.config import settings
 from green_gov_rag.etl import db_writer
-from green_gov_rag.etl.sources.base import ChangeDetectionResult, DiscoveredDocument
-from green_gov_rag.etl.sources.cer_emissions import CEREmissionsSource
 from green_gov_rag.etl.sources.factory import DocumentSourceFactory
 from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
 from green_gov_rag.models import Chunk, DocumentFile
 from green_gov_rag.models.document_version import DocumentVersion
-from green_gov_rag.types import VectorStoreType
 
 URL_A = "https://council-a.example.gov.au/Tree-Policy.pdf"
 URL_B = "https://council-b.example.gov.au/Tree-Policy.pdf"
+REGISTER_API = "https://api.prod.legislation.gov.au/v1"
+ACT = "https://www.legislation.gov.au/C2004A00001/latest/text/original/pdf"
 CHANGED_DOCS = "chunks/changed_docs.json"
 
 
@@ -49,6 +47,11 @@ def pdf(*clauses: str) -> bytes:
     for clause in clauses:
         document.new_page().insert_text((72, 72), clause)
     return document.tobytes()
+
+
+def act_url(start: str) -> str:
+    """Return the address of one compilation of the test Act."""
+    return ACT.replace("latest", f"{start}/{start}")
 
 
 def entry(url: str, title: str = "Tree Policy", **overrides) -> dict:
@@ -74,6 +77,8 @@ class FakeSite:
         self.validators = True
         self.head_status = 200
         self.downloads = 0
+        self.register: tuple[str, int] | None = None
+        self.in_force: str | None = None  # if later than the newest PDF
 
     def _response(self, url: str, status: int, body: bytes = b"") -> requests.Response:
         response = requests.Response()
@@ -89,12 +94,41 @@ class FakeSite:
         """Answer a HEAD request."""
         return self._response(url, self.head_status)
 
-    def get(self, url, **_):
+    def get(self, url, params=None, **_):
         """Answer a GET request."""
+        if url.startswith(REGISTER_API):
+            return self._register_response(url, params["$filter"])
         if url not in self.pages:  # includes analytics sent by `unstructured`
             return self._response(url, 404)
         self.downloads += 1
         return self._response(url, 200, self.pages[url])
+
+    def publish(self, start: str, *volumes: str) -> None:
+        """Make a compilation of the test Act the one in force."""
+        self.register = (start, len(volumes))
+        for number, text in enumerate(volumes, 1):
+            suffix = f"/{number}" if len(volumes) > 1 else ""
+            self.pages[act_url(start) + suffix] = pdf(text)
+
+    def _register_response(self, url: str, query: str) -> requests.Response:
+        """Answer like the Federal Register of Legislation's API."""
+        if not self.register:
+            return self._response(url, 503)
+        start, volumes = self.register
+        rows: list[dict] = []
+        if "C2004A00001" in query:
+            if url.endswith("/versions"):
+                start = self.in_force or start
+            elif f"start eq {start}" not in query and "start le" not in query:
+                volumes = 0
+            version = {"start": f"{start}T00:00:00", "retrospectiveStart": start}
+            numbers = range(1, volumes + 1) if volumes > 1 else [0] * volumes
+            rows = (
+                [version]
+                if url.endswith("/versions")
+                else [{**version, "volumeNumber": n} for n in reversed(numbers)]
+            )
+        return self._response(url, 200, json.dumps({"value": rows}).encode())
 
 
 class Pipeline:
@@ -154,7 +188,7 @@ def pipeline(tmp_path, monkeypatch):
     """A pipeline with isolated storage, database, website and vector store."""
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     SQLModel.metadata.create_all(engine)
-    for module in (cli, db_writer, monitoring_service):
+    for module in (cli, db_writer):
         monkeypatch.setattr(module, "engine", engine)
 
     monkeypatch.setattr(settings, "cloud_provider", "local")
@@ -395,50 +429,92 @@ def test_failed_update_keeps_the_stored_copy(pipeline):
     assert pipeline.rows(DocumentFile)[0].content_hash == good_hash
 
 
-# --- Monitoring -----------------------------------------------------------
+# --- Current federal legislation -------------------------------------------
 
 
-class MonitoredSource:
-    """A source that reports one document and a fixed check result."""
+def test_new_compilation_replaces_the_old_one(pipeline):
+    """A dated link would never change, so the register is asked each time."""
+    pipeline.site.publish("2025-01-01", "Old clause.")
+    pipeline.configure(entry(ACT))
+    pipeline.load()
+    pipeline.index()
+    assert pipeline.points()[0]["metadata"]["source_pdf_url"] == act_url("2025-01-01")
 
-    changed = False
+    pipeline.site.publish("2026-01-01", "New clause.")
+    pipeline.load()
+    pipeline.index()
 
-    def get_document_id(self, url: str) -> str:
-        """Use the real ID scheme."""
-        return _document_id(url)
-
-    async def check_for_updates(self, known: dict) -> ChangeDetectionResult:
-        """Record what monitoring knows and return the configured result."""
-        self.known = known
-        return ChangeDetectionResult(
-            has_changed=self.changed,
-            change_type="updated" if self.changed else "unchanged",
-        )
+    [point] = pipeline.points()
+    assert "New clause" in point["page_content"]
+    assert point["metadata"]["source_pdf_url"] == act_url("2026-01-01")
+    assert point["metadata"]["file_id"] == _document_id(ACT)
 
 
-def test_monitoring_recognises_ingested_documents(pipeline):
-    """Monitoring must use ingest's IDs, and leave versions to ingest."""
-    service = monitoring_service.MonitoringService()
-    source = MonitoredSource()
-    discovered = DiscoveredDocument(url=URL_A, title="Tree Policy")
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (["One.", "Two."], ["One.", "Two amended.", "Three."]),
+        (["One.", "Two.", "Three."], ["One and two."]),
+        (["One."], ["One.", "Two."]),
+        (["One.", "Two.", "Three."], ["One.", "Two."]),
+    ],
+)
+def test_volumes_can_be_added_and_dropped(pipeline, before, after):
+    """Text from a volume that no longer exists must leave every store."""
+    pipeline.site.publish("2025-01-01", *before)
+    pipeline.configure(entry(ACT))
+    pipeline.load()
+    pipeline.index()
+    assert len(pipeline.points()) == len(before)
 
-    def check() -> str | None:
-        return asyncio.run(
-            service._check_document_change(source, "test", discovered)  # type: ignore[arg-type]
-        ).change_type
+    pipeline.site.publish("2026-01-01", *after)
+    pipeline.load()
+    pipeline.index()
 
-    assert check() == "new"
+    indexed = sorted(point["page_content"].strip() for point in pipeline.points())
+    assert indexed == sorted(after)
+    assert sorted(chunk.text.strip() for chunk in pipeline.rows(Chunk)) == sorted(after)
+    assert len(pipeline.rows(DocumentFile)) == len(after)
+    assert len(pipeline.adapter.list_inbound_files([".pdf"])) == len(after)
 
-    pipeline.site.pages = {URL_A: page("Rule one.")}
-    pipeline.configure(entry(URL_A))
+
+def test_dropped_volume_alone_is_removed_from_the_index(pipeline):
+    """A run with nothing to add must still delete."""
+    pipeline.site.publish("2025-01-01", "One.", "Two.", "Three.")
+    pipeline.configure(entry(ACT))
+    pipeline.load()
+    pipeline.index()
+
+    pipeline.site.publish("2025-01-01", "One.", "Two.")
+    pipeline.load()
+    pipeline.index()
+    assert len(pipeline.points()) == 2
+
+
+def test_latest_pdf_is_used_until_a_new_one_is_published(pipeline):
+    """The register can list a version in force before it has a PDF."""
+    pipeline.site.publish("2025-01-01", "One.")
+    pipeline.site.in_force = "2026-01-01"
+    pipeline.configure(entry(ACT))
     pipeline.ingest()
-    assert check() == "unchanged"
-    assert source.known["content_hash"] == pipeline.rows(DocumentFile)[0].content_hash
-    assert source.known["metadata"]["etag"]
+    [stored] = pipeline.rows(DocumentFile)
+    assert stored.file_url == act_url("2025-01-01")
 
-    source.changed = True
-    assert check() == "updated"
-    assert len(pipeline.rows(DocumentVersion)) == 1
+
+@pytest.mark.parametrize("register", [None, ("2026-01-01", 0)])
+def test_failed_lookup_keeps_the_stored_act(pipeline, register):
+    """If the register is down or empty, keep the Act and report the problem."""
+    pipeline.site.publish("2025-01-01", "One.", "Two.")
+    pipeline.configure(entry(ACT))
+    pipeline.ingest()
+
+    pipeline.site.register = register
+    if register:
+        pipeline.site._register_response = lambda url, _: pipeline.site._response(
+            url, 200, b'{"value": []}'
+        )
+    assert exit_code("etl", "ingest", "--config", str(pipeline.config)) == 1
+    assert len(pipeline.adapter.list_inbound_files([".pdf"])) == 2
 
 
 # --- Failures -------------------------------------------------------------
@@ -511,81 +587,3 @@ def test_stage_fails_if_any_document_does(pipeline, monkeypatch, command, broken
     assert exit_code(*command) == 1
     assert len(calls) == 2
     assert exit_code(*command) == 0  # only the failed document is left
-
-
-def test_failed_source_fails_monitoring(pipeline, monkeypatch):
-    """A source that can't be checked must not look like 'no changes'."""
-
-    async def monitor(_self, _source_type):
-        raise RuntimeError("site down")
-
-    service = monitoring_service.MonitoringService
-    monkeypatch.setattr(service, "monitor_source", monitor)
-    monkeypatch.setattr(
-        monitoring_service.DocumentSourceRegistry,
-        "get_all_sources",
-        lambda _: {"cer_emissions": CEREmissionsSource},
-    )
-    asyncio.set_event_loop(asyncio.new_event_loop())
-    result = CliRunner().invoke(cli.app, ["etl", "monitor"])
-    assert result.exit_code == 1
-    assert "1 source(s) failed" in result.output
-
-
-def test_monitoring_nothing_is_a_failure(pipeline, monkeypatch):
-    """With no sources to check, 'no changes' would be misleading."""
-    monkeypatch.setattr(
-        monitoring_service.DocumentSourceRegistry, "get_all_sources", lambda _: {}
-    )
-    asyncio.set_event_loop(asyncio.new_event_loop())
-    assert exit_code("etl", "monitor") == 1
-
-
-def test_monitoring_reindexes_only_changed_documents(pipeline, monkeypatch):
-    """`--trigger-etl` must not add unchanged documents a second time."""
-    pipeline.site.pages = {URL_A: page("Rule A."), URL_B: page("Rule B.")}
-    pipeline.configure(entry(URL_A, "A"), entry(URL_B, "B"))
-    pipeline.load()
-    pipeline.index()
-
-    changed = _document_id(URL_A)
-
-    async def monitor(_self):
-        return {
-            "sources_checked": 1,
-            "total_updated": 1,
-            "changed_document_ids": [changed],
-        }
-
-    class FakePipeline:
-        def __init__(self, **_):
-            pass
-
-        def load_and_parse_documents(self, _path):
-            return []
-
-        def auto_tag_documents(self, documents):
-            return documents
-
-        def chunk_documents(self, _documents):
-            return [
-                {
-                    "content": text,
-                    "metadata": {"document_id": doc_id, "file_id": doc_id},
-                }
-                for text, doc_id in (
-                    ("Rule A amended.", changed),
-                    ("Rule B.", _document_id(URL_B)),
-                )
-            ]
-
-    monkeypatch.setattr(
-        monitoring_service.MonitoringService, "monitor_all_sources", monitor
-    )
-    monkeypatch.setattr(cli, "EnhancedETLPipeline", FakePipeline)
-    monkeypatch.setattr(settings, "vector_store_type", VectorStoreType.QDRANT)
-    asyncio.set_event_loop(asyncio.new_event_loop())
-    pipeline.run("etl", "monitor", "--trigger-etl")
-
-    texts = sorted(point["page_content"] for point in pipeline.points())
-    assert texts == ["Rule A amended.", "Rule B."]

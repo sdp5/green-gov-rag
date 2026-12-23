@@ -7,9 +7,7 @@ documents:
   - title: EPBC Act – Environment Protection and Biodiversity Conservation
     source_url: https://www.legislation.gov.au/Series/C2004A00485
     download_urls:
-      - https://www.legislation.gov.au/C2004A00485/2026-12-01/2026-12-01/text/original/pdf/1
-      - https://www.legislation.gov.au/C2004A00485/2026-12-01/2026-12-01/text/original/pdf/2
-      - https://www.legislation.gov.au/C2004A00485/2026-12-01/2026-12-01/text/original/pdf/3
+      - https://www.legislation.gov.au/C2004A00485/latest/text/original/pdf
     jurisdiction: federal
     category: legislation
     topic: biodiversity
@@ -297,7 +295,7 @@ documents:
   - title: National Greenhouse and Energy Reporting Act 2007
     source_url: https://www.legislation.gov.au/Series/C2007A00175
     download_urls:
-      - https://www.legislation.gov.au/C2007A00175/2025-11-03/2025-11-03/text/original/pdf
+      - https://www.legislation.gov.au/C2007A00175/latest/text/original/pdf
     jurisdiction: federal
     category: legislation
     topic: emissions_reporting
@@ -329,7 +327,7 @@ documents:
   - title: Environment Protection and Biodiversity Conservation Regulations 2000
     source_url: https://www.legislation.gov.au/Series/F2000B00190
     download_urls:
-      - https://www.legislation.gov.au/F2000B00190/2024-10-14/2024-10-14/text/original/pdf
+      - https://www.legislation.gov.au/F2000B00190/latest/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: biodiversity
@@ -347,7 +345,7 @@ documents:
   - title: National Greenhouse and Energy Reporting Regulations 2008
     source_url: https://www.legislation.gov.au/Series/F2008L02230
     download_urls:
-      - https://www.legislation.gov.au/F2008L02230/2026-07-01/2026-07-01/text/original/pdf
+      - https://www.legislation.gov.au/F2008L02230/latest/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
@@ -378,7 +376,7 @@ documents:
   - title: National Greenhouse and Energy Reporting Safeguard Mechanism Rule 2015
     source_url: https://www.legislation.gov.au/Series/F2015L01637
     download_urls:
-      - https://www.legislation.gov.au/F2015L01637/2024-08-31/2024-08-31/text/original/pdf
+      - https://www.legislation.gov.au/F2015L01637/latest/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
@@ -406,10 +404,10 @@ documents:
       applies_to_all_lgas: true
       applies_to_point: false
 
-  - title: Australian Carbon Credit Units Act 2011
+  - title: Carbon Credits (Carbon Farming Initiative) Act 2011
     source_url: https://www.legislation.gov.au/Series/C2011A00101
     download_urls:
-      - https://faolex.fao.org/docs/pdf/aus112294.pdf
+      - https://www.legislation.gov.au/C2011A00101/latest/text/original/pdf
     jurisdiction: federal
     category: legislation
     topic: carbon_credits
@@ -467,9 +465,9 @@ documents:
       applies_to_point: false
 
   - title: Renewable Energy Electricity Regulations 2001
-    source_url: https://www.legislation.gov.au/Series/F2001B00179
+    source_url: https://www.legislation.gov.au/Series/F2001B00053
     download_urls:
-      - https://faolex.fao.org/docs/pdf/aus45248.pdf
+      - https://www.legislation.gov.au/F2001B00053/latest/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: renewable_energy
@@ -483,10 +481,10 @@ documents:
       applies_to_all_lgas: true
       applies_to_point: false
 
-  - title: Water Efficiency Labelling and Standards Regulations 2013
-    source_url: https://www.legislation.gov.au/Series/F2013L01633
+  - title: Water Efficiency Labelling and Standards Regulations 2005
+    source_url: https://www.legislation.gov.au/Series/F2005L01243
     download_urls:
-      - https://www.legislation.sa.gov.au/__legislation/lz/c/a/water%20efficiency%20labelling%20and%20standards%20(south%20australia)%20act%202013/current/2013.30.auth.pdf
+      - https://www.legislation.gov.au/F2005L01243/latest/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: water_efficiency
@@ -501,9 +499,9 @@ documents:
       applies_to_point: false
 
   - title: National Environment Protection Council Act 1994
-    source_url: https://www.legislation.gov.au/Series/C2004A04820
+    source_url: https://www.legislation.gov.au/Series/C2004A04799
     download_urls:
-      - https://faolex.fao.org/docs/pdf/aus6365.pdf
+      - https://www.legislation.gov.au/C2004A04799/latest/text/original/pdf
     jurisdiction: federal
     category: legislation
     topic: environment_protection
@@ -518,9 +516,9 @@ documents:
       applies_to_point: false
 
   - title: Ozone Protection and Synthetic Greenhouse Gas Management Regulations 1995
-    source_url: https://www.legislation.gov.au/Series/F1995B00375
+    source_url: https://www.legislation.gov.au/Series/F1996B02085
     download_urls:
-      - https://ozone.unep.org/sites/default/files/Australia-Ozone_Protection_and_Synthetic_Greenhouse_Gas_Manageme_KYUTMau.pdf
+      - https://www.legislation.gov.au/F1996B02085/latest/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: greenhouse_gases

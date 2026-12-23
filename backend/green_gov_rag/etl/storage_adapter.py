@@ -31,6 +31,9 @@ from green_gov_rag.types import DEFAULT_HTTP_HEADERS, IngestResult
 
 logger = logging.getLogger(__name__)
 
+# Documents changed in the database but not yet in the vector index
+CHANGED_DOCS_KEY = "chunks/changed_docs.json"
+
 
 class ETLStorageAdapter:
     """High-level storage adapter for ETL pipeline operations.
@@ -359,7 +362,8 @@ class ETLStorageAdapter:
 
         etag: str | None = None
         last_modified: str | None = None
-        if stored:
+        # A new address means a new compilation, so there is nothing to compare
+        if stored and stored["source_pdf_url"] == url:
             changed, etag, last_modified = check_remote_changed(url, stored)
             if not changed:
                 return unchanged(etag, last_modified, rewrite=refresh_metadata)
@@ -440,6 +444,41 @@ class ETLStorageAdapter:
             )
         finally:
             dl_path.unlink(missing_ok=True)
+
+    def read_changed_docs(self) -> set[str]:
+        """Return the IDs of documents waiting to be indexed."""
+        if not self.file_exists(CHANGED_DOCS_KEY):
+            return set()
+        return set(self.read_json(CHANGED_DOCS_KEY).get("changed_document_ids", []))
+
+    def write_changed_docs(self, doc_ids: set[str]) -> None:
+        """Save the IDs of documents waiting to be indexed."""
+        self.write_json(
+            CHANGED_DOCS_KEY,
+            {"changed_document_ids": sorted(doc_ids), "total_changed": len(doc_ids)},
+        )
+
+    def is_stored(self, doc_id: str) -> bool:
+        """Check whether a downloaded copy of a document is stored."""
+        return bool(self._find_stored(doc_id))
+
+    def remove_document(self, doc_id: str) -> None:
+        """Delete a document's files from every stage.
+
+        The download goes last: while it exists, an interrupted removal is
+        picked up again by the next run.
+        """
+        inbound_key = self._find_stored(doc_id)["storage_path"]
+        for key in (
+            f"chunks/{doc_id}.metadata.json",
+            f"chunks/{doc_id}_chunks.json",
+            f"processed/{doc_id}.metadata.json",
+            f"processed/{doc_id}_parsed.json",
+            inbound_key,
+            f"{inbound_key}.metadata.json",
+        ):
+            if self.file_exists(key):
+                self.storage.delete_file(self.container, key)
 
     def _find_stored(self, doc_id: str) -> dict[str, Any]:
         """Return the sidecar metadata of a stored document, or an empty dict."""

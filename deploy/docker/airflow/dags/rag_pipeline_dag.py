@@ -22,6 +22,7 @@ default_args = {
     'depends_on_past': False,
     'retries': 2,
     'retry_delay': timedelta(minutes=5),
+    'cwd': '/app',  # Local storage paths are relative, so every task must share this
 }
 
 with DAG(
@@ -43,7 +44,7 @@ with DAG(
     # Task 2: Parse documents (PDF/HTML to text)
     parse_task = BashOperator(
         task_id='parse_documents',
-        bash_command='greengovrag-cli etl parse --input /app/data/raw --output /app/data/processed',
+        bash_command='greengovrag-cli etl parse',
     )
 
     # Task 3: Chunk documents
@@ -51,8 +52,6 @@ with DAG(
         task_id='chunk_documents',
         bash_command=(
             'greengovrag-cli etl chunk '
-            '--input /app/data/processed '
-            '--output /app/data/chunks '
             '--chunk-size 1000 '
             '--chunk-overlap 100'
         ),
@@ -61,7 +60,7 @@ with DAG(
     # Task 4: Load chunks to database
     load_db_task = BashOperator(
         task_id='load_chunks_to_db',
-        bash_command='greengovrag-cli db load-chunks --chunks-dir /app/data/chunks --batch-size 100',
+        bash_command='greengovrag-cli db load-chunks --batch-size 100',
     )
 
     # Task 5: Build vector store index
@@ -69,7 +68,6 @@ with DAG(
         task_id='build_vector_index',
         bash_command=(
             'greengovrag-cli rag index '
-            '--chunks /app/data/chunks '
             '--vector-store qdrant '
             '--collection greengovrag'
         ),

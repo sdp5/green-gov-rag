@@ -5,16 +5,17 @@ for document processing using greengovrag-cli commands.
 
 Pipeline Flow (Cloud-aware):
 1. Ingest: Download documents to cloud or local storage
-2. Pipeline: Run full ETL (parse, chunk, tag) - supports cloud storage
-3. Load DB: Sync chunks to PostgreSQL database
-4. Index: Build vector store for similarity search
-5. Query: Test pipeline with sample query
+2. Parse: Extract text and layout metadata
+3. Chunk: Split documents into chunks
+4. Load DB: Sync chunks to PostgreSQL database
+5. Index: Build vector store for similarity search
+6. Query: Test pipeline with sample query
 
 Storage Provider Configuration:
 - Set CLOUD_PROVIDER environment variable: local, aws, or azure
 - AWS S3: Configure AWS credentials via environment
 - Azure Blob: Configure Azure connection string via environment
-- Local: Uses local filesystem (data/raw, data/processed, data/chunks)
+- Local: Uses LOCAL_STORAGE_PATH (default: ./data/storage)
 
 All processing is done via greengovrag-cli commands which handle cloud
 storage automatically based on configuration.
@@ -45,14 +46,16 @@ STORAGE_PROVIDER = Variable.get("STORAGE_PROVIDER", default_var="local")
 STORAGE_CONTAINER = Variable.get(
     "STORAGE_CONTAINER", default_var="greengovrag-documents"
 )
-ENABLE_AUTO_TAGGING = Variable.get("ENABLE_AUTO_TAGGING", default_var="true")
 WORKING_DIR = Variable.get(
     "WORKING_DIR", default_var="/home/sundeep/github/green-gov-rag/backend"
 )
 
 
-# Build tagging flag for CLI commands
-TAGGING_FLAG = "--tag" if ENABLE_AUTO_TAGGING == "true" else "--no-tag"
+# Every stage reads and writes this storage. append_env keeps PATH and credentials.
+STORAGE_ENV = {
+    "CLOUD_PROVIDER": STORAGE_PROVIDER,
+    "STORAGE_CONTAINER": STORAGE_CONTAINER,
+}
 
 
 # --- Main Cloud-Aware Pipeline DAG ---
@@ -66,7 +69,6 @@ with DAG(
     tags=["greengovrag", "etl", "cloud", "rag"],
     params={
         "storage_provider": STORAGE_PROVIDER,
-        "enable_auto_tagging": ENABLE_AUTO_TAGGING,
     },
 ) as dag:
     # Task 1: Ingest documents (cloud-aware via environment config)
@@ -74,37 +76,51 @@ with DAG(
         task_id="ingest_documents",
         bash_command="greengovrag-cli etl ingest --config configs/documents_config.yml",
         cwd=WORKING_DIR,
-        env={"CLOUD_PROVIDER": STORAGE_PROVIDER},
+        env=STORAGE_ENV,
+        append_env=True,
     )
 
-    # Task 2: Run full ETL pipeline (parse, chunk, tag)
-    pipeline_task = BashOperator(
-        task_id="run_etl_pipeline",
-        bash_command=f"greengovrag-cli etl pipeline --config configs/etl_config.yml {TAGGING_FLAG}",
+    # Task 2: Parse documents into structured JSON
+    parse_task = BashOperator(
+        task_id="parse_documents",
+        bash_command="greengovrag-cli etl parse",
         cwd=WORKING_DIR,
-        env={"CLOUD_PROVIDER": STORAGE_PROVIDER},
+        env=STORAGE_ENV,
+        append_env=True,
     )
 
-    # Task 3: Load chunks to database
+    # Task 3: Chunk documents
+    chunk_task = BashOperator(
+        task_id="chunk_documents",
+        bash_command="greengovrag-cli etl chunk",
+        cwd=WORKING_DIR,
+        env=STORAGE_ENV,
+        append_env=True,
+    )
+
+    # Task 4: Load chunks to database
     load_db_task = BashOperator(
         task_id="load_chunks_to_db",
-        bash_command="greengovrag-cli db load-chunks --chunks-dir data/chunks --batch-size 100",
+        bash_command="greengovrag-cli db load-chunks --batch-size 100",
         cwd=WORKING_DIR,
+        env=STORAGE_ENV,
+        append_env=True,
     )
 
-    # Task 4: Build vector store
+    # Task 5: Build vector store
     index_task = BashOperator(
         task_id="build_vector_index",
         bash_command=(
             "greengovrag-cli rag index "
-            "--chunks data/chunks "
             "--vector-store qdrant "
             "--collection greengovrag"
         ),
         cwd=WORKING_DIR,
+        env=STORAGE_ENV,
+        append_env=True,
     )
 
-    # Task 5: Test query
+    # Task 6: Test query
     test_query_task = BashOperator(
         task_id="test_rag_query",
         bash_command=(
@@ -116,7 +132,14 @@ with DAG(
     )
 
     # Define task dependencies
-    ingest_task >> pipeline_task >> load_db_task >> index_task >> test_query_task
+    (
+        ingest_task
+        >> parse_task
+        >> chunk_task
+        >> load_db_task
+        >> index_task
+        >> test_query_task
+    )
 
 
 # --- Cloud Storage Sensor DAGs ---

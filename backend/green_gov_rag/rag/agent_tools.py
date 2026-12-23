@@ -126,6 +126,8 @@ class RAGAgent:
         """
         import logging
 
+        from green_gov_rag.config import settings
+
         logger = logging.getLogger(__name__)
 
         try:
@@ -139,12 +141,12 @@ class RAGAgent:
                     "RAG queries will fail until documents are indexed.\n\n"
                     "To fix this, run the document ingestion pipeline:\n"
                     "  greengovrag-cli etl ingest --config configs/documents_config.yml\n"
-                    "  greengovrag-cli etl parse --input data/raw --output data/processed\n"
-                    "  greengovrag-cli etl chunk --input data/processed --output data/chunks\n"
-                    "  greengovrag-cli rag index --chunks data/chunks\n\n"
-                    "Or if using Docker:\n"
-                    "  docker-compose run --rm backend greengovrag-cli etl ingest\n"
-                    "  docker-compose run --rm backend greengovrag-cli rag index"
+                    "  greengovrag-cli etl parse\n"
+                    "  greengovrag-cli etl chunk\n"
+                    "  greengovrag-cli db load-chunks\n"
+                    f"  greengovrag-cli rag index --vector-store {settings.vector_store_type.value}\n\n"
+                    "If using Docker, prefix each command with: "
+                    "docker-compose run --rm backend"
                 )
             else:
                 logger.info(f"Vector store validated: {doc_count} documents indexed")

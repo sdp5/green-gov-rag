@@ -48,7 +48,7 @@ with DAG(
     # Task 2: Parse documents into structured JSON with layout metadata
     parse_task = BashOperator(
         task_id="parse_documents",
-        bash_command="greengovrag-cli etl parse --input data/raw --output data/processed --fast",
+        bash_command="greengovrag-cli etl parse --fast",
         cwd="/home/sundeep/github/green-gov-rag/backend",
     )
 
@@ -56,11 +56,7 @@ with DAG(
     chunk_task = BashOperator(
         task_id="chunk_documents",
         bash_command=(
-            "greengovrag-cli etl chunk "
-            "--input data/processed "
-            "--output data/chunks "
-            "--chunk-size 1000 "
-            "--chunk-overlap 100"
+            "greengovrag-cli etl chunk " "--chunk-size 1000 " "--chunk-overlap 100"
         ),
         cwd="/home/sundeep/github/green-gov-rag/backend",
     )
@@ -68,7 +64,7 @@ with DAG(
     # Task 4: Load chunks to database
     load_db_task = BashOperator(
         task_id="load_chunks_to_db",
-        bash_command="greengovrag-cli db load-chunks --chunks-dir data/chunks --batch-size 100",
+        bash_command="greengovrag-cli db load-chunks --batch-size 100",
         cwd="/home/sundeep/github/green-gov-rag/backend",
     )
 
@@ -77,7 +73,6 @@ with DAG(
         task_id="build_vector_index",
         bash_command=(
             "greengovrag-cli rag index "
-            "--chunks data/chunks "
             "--vector-store faiss "
             "--collection greengovrag"
         ),

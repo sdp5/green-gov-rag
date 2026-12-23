@@ -188,6 +188,34 @@ def test_enhanced_etl_pipeline_initialization():
         assert pipeline.enable_auto_tagging is True
 
 
+def test_tagging_is_off_by_default():
+    """Tagging sends text to the answer model, so it must be asked for."""
+    from green_gov_rag.etl.pipeline import EnhancedETLPipeline
+
+    with patch("green_gov_rag.etl.pipeline.ESGOpenAITagger") as tagger:
+        pipeline = EnhancedETLPipeline(use_cloud=False)
+
+    tagger.assert_not_called()
+    assert pipeline.enable_auto_tagging is False
+    assert pipeline.tagger is None
+
+
+def test_pipeline_command_does_not_tag_by_default():
+    """The `etl pipeline` command leaves tagging off unless --tag is given."""
+    from typer.testing import CliRunner
+
+    from green_gov_rag.cli import app
+
+    with patch("green_gov_rag.cli.EnhancedETLPipeline") as pipeline:
+        pipeline.return_value.load_and_parse_documents.return_value = []
+        pipeline.return_value.chunk_documents.return_value = []
+        result = CliRunner().invoke(app, ["etl", "pipeline"])
+
+    assert result.exit_code == 0
+    pipeline.assert_called_once_with(enable_auto_tagging=False)
+    pipeline.return_value.auto_tag_documents.assert_not_called()
+
+
 def test_enhanced_etl_pipeline_chunking():
     """Test chunking within EnhancedETLPipeline."""
     from green_gov_rag.etl.pipeline import EnhancedETLPipeline

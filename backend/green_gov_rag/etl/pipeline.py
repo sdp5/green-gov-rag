@@ -36,7 +36,7 @@ class EnhancedETLPipeline:
 
     def __init__(
         self,
-        enable_auto_tagging: bool = True,
+        enable_auto_tagging: bool = False,
         chunk_size: int = 1000,
         chunk_overlap: int = 100,
         use_cloud: bool | None = None,
@@ -212,7 +212,7 @@ class EnhancedETLPipeline:
 
         """
         print("=" * 60)
-        print("Enhanced ETL Pipeline - With Auto-Tagging")
+        print("Enhanced ETL Pipeline")
         print(f"Storage mode: {'cloud' if self.use_cloud else 'local'}")
         print("=" * 60)
 
@@ -260,7 +260,7 @@ class EnhancedETLPipeline:
 def process_pdf_with_tagging(
     pdf_path: str,
     base_metadata: dict[str, Any] | None = None,
-    auto_tag: bool = True,
+    auto_tag: bool = False,
 ) -> list[dict[str, Any]]:
     """Process a single PDF with optional auto-tagging.
 

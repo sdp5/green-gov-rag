@@ -526,7 +526,7 @@ def etl_pipeline(
         help="Path to ETL pipeline configuration",
     ),
     enable_tagging: bool = typer.Option(
-        True,
+        False,
         "--tag/--no-tag",
         help="Enable automated metadata tagging",
     ),

@@ -189,7 +189,7 @@ class Settings(BaseSettings):
     # =========================================================================
     vector_store_type: VectorStoreType = Field(
         default=VectorStoreType.QDRANT,
-        description="Vector store type (faiss for local dev, qdrant for production)",
+        description="Vector store type (faiss for local dev, qdrant or pgvector for production)",
     )
     vector_store_path: str = Field(
         default="./data/vector_store",

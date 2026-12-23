@@ -572,7 +572,7 @@ def rag_index(
         "faiss",
         "--vector-store",
         "-v",
-        help="Vector store type: faiss or qdrant (chromadb coming soon)",
+        help="Vector store type: faiss, qdrant or pgvector (chromadb coming soon)",
     ),
     collection: str = typer.Option(
         settings.collection_name,
@@ -611,7 +611,8 @@ def rag_index(
     """Build vector search index from document chunks.
 
     Reads ``*_chunks.json`` from ``chunks/`` in configured storage.
-    Supports FAISS (local) and Qdrant (server-based).
+    Supports FAISS (local), Qdrant (server-based) and pgvector (the
+    application's PostgreSQL database, after `db load-chunks`).
 
     Indexing modes:
     - Full: Rebuild entire index from all chunks (default when no --changed-files)
@@ -622,14 +623,15 @@ def rag_index(
     --------
         greengovrag-cli rag index --vector-store faiss
         greengovrag-cli rag index --vector-store qdrant --collection greengovrag
+        greengovrag-cli rag index --vector-store pgvector
         greengovrag-cli rag index --mode delta --changed-files chunks/changed_docs.json
 
     """
     adapter = ETLStorageAdapter()
 
     # Validate vector store type
-    valid_stores = ["faiss", "qdrant"]
-    available_stores = ["faiss", "qdrant", "chromadb (coming soon)"]
+    valid_stores = ["faiss", "qdrant", "pgvector"]
+    available_stores = ["faiss", "qdrant", "pgvector", "chromadb (coming soon)"]
     if vector_store.lower() not in valid_stores:
         console.print(
             f"[red]✗ Invalid vector store: {vector_store}[/red]",
@@ -652,8 +654,8 @@ def rag_index(
             # For FAISS, check if index file exists
             index_exists = False
 
-            if vector_store == "qdrant":
-                # Check if Qdrant collection exists (will check later)
+            if vector_store in ("qdrant", "pgvector"):
+                # Check if the index exists (will check later)
                 index_exists = True  # Assume exists, will verify during indexing
             elif vector_store == "faiss":
                 # Check if FAISS index file exists
@@ -755,9 +757,11 @@ def rag_index(
         raise typer.Exit(1)
 
     # A delta needs an existing index, and one that can delete old chunks
-    if indexing_mode == "delta" and (
-        vector_store == "faiss" or getattr(vs, "store", None) is None
-    ):
+    if vector_store == "pgvector":
+        can_update = vs.get_store_info()["document_count"] > 0
+    else:
+        can_update = vector_store == "qdrant" and getattr(vs, "store", None) is not None
+    if indexing_mode == "delta" and not can_update:
         console.print(
             "[yellow]Delta update isn't possible here; building the full index.[/yellow]"
         )
@@ -904,6 +908,8 @@ def rag_index(
             console.print(
                 f"[bold green]✓ Vector index built and saved to {output_path}[/bold green]",
             )
+        elif vector_store == "pgvector":
+            console.print("[bold green]✓ Vector index built in PostgreSQL[/bold green]")
         else:
             mode_str = f" ({indexing_mode} mode)" if indexing_mode == "delta" else ""
             console.print(

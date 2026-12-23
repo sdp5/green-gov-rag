@@ -30,7 +30,7 @@ uvicorn green_gov_rag.api.main:app --reload
 - **Framework**: FastAPI 0.115+
 - **Database**: PostgreSQL 17 + pgvector
 - **ORM**: SQLModel (SQLAlchemy 2.0 + Pydantic)
-- **RAG**: LangChain, FAISS/Qdrant
+- **RAG**: LangChain, FAISS/Qdrant/pgvector
 - **LLMs**: OpenAI, Anthropic, AWS Bedrock, Azure OpenAI
 - **Embeddings**: HuggingFace Sentence Transformers
 - **ETL**: Custom pipeline with Airflow (dev only)
@@ -63,7 +63,7 @@ backend/
 │   │   ├── hybrid_search.py    # BM25 + vector hybrid search
 │   │   ├── enhanced_response.py # Response generation
 │   │   ├── location_ner.py     # Location NER for Australia
-│   │   └── stores/             # FAISS & Qdrant implementations
+│   │   └── stores/             # FAISS, Qdrant & pgvector implementations
 │   ├── etl/                    # ETL pipeline
 │   │   ├── pipeline.py         # Main pipeline orchestration
 │   │   ├── ingest.py           # Document ingestion

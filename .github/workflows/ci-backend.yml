@@ -77,6 +77,7 @@ jobs:
         working-directory: ./backend
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
           # Mock OpenAI calls in tests (no API key needed)
           OPENAI_API_KEY: "sk-test-mock-key-for-ci"
           MOCK_LLM: "true"

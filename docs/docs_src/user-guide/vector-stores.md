@@ -6,6 +6,7 @@ GreenGovRAG supports multiple vector store backends through a factory pattern, a
 
 - **FAISS** - Fast, in-memory vector search (ideal for development and small datasets)
 - **Qdrant** - Production-grade, distributed vector database (recommended for production)
+- **pgvector** - Embeddings in the application's PostgreSQL database (production without another server)
 - **ChromaDB** - Coming soon
 
 The factory pattern makes switching between backends as simple as updating a configuration value—no code changes required.
@@ -50,7 +51,7 @@ Set in your `.env` file:
 
 ```bash
 # Choose backend
-VECTOR_STORE_TYPE=qdrant  # or 'faiss' or 'chromadb'
+VECTOR_STORE_TYPE=qdrant  # or 'faiss' or 'pgvector'
 
 # FAISS settings (if using FAISS)
 VECTOR_STORE_PATH=./data/vector_store
@@ -122,6 +123,29 @@ QDRANT_URL=http://localhost:6333
 QDRANT_API_KEY=  # Optional, only needed for Qdrant Cloud
 ```
 
+### pgvector Setup
+
+pgvector keeps the embeddings in the application's own PostgreSQL database, so there is no other server to run. It works on hosted PostgreSQL such as Neon.
+
+```bash
+# .env
+VECTOR_STORE_TYPE=pgvector
+DATABASE_URL=postgresql://user:pass@host/greengovrag
+EMBEDDING_MODEL=text-embedding-3-large  # must give 3,072 dimensions
+```
+
+```bash
+alembic upgrade head
+greengovrag-cli db load-chunks
+greengovrag-cli rag index --vector-store pgvector
+```
+
+- It needs pgvector 0.7 or later.
+- Embeddings are saved on the `document_chunks` rows, so load the chunks before indexing. A changed document is missing from search between those two steps.
+- Each embedding takes about 6 KB, so 33,000 chunks need about 260 MB with their overhead.
+- Search compares every embedding instead of using an approximate index. That is exact, and took about 0.2 seconds for 33,000 chunks on one CPU. Choose Qdrant for much larger collections.
+- To switch from another store, run the commands above with `--mode full`. `migrate_vector_store` isn't needed.
+
 ### Installation
 
 ```bash
@@ -177,7 +201,7 @@ from green_gov_rag.rag.vector_store_factory import VectorStoreFactory
 
 available = VectorStoreFactory.get_available_stores()
 print(f"Available backends: {available}")
-# Output: ['faiss', 'qdrant']
+# Output: ['faiss', 'qdrant', 'pgvector']
 ```
 
 ### Validate Configuration
@@ -217,17 +241,17 @@ print(info)
 # }
 ```
 
-### Delete Documents (Qdrant only)
+### Delete Documents (Qdrant and pgvector)
 
 ```python
 # FAISS doesn't support deletion
-# Use Qdrant for this feature
+# Use Qdrant or pgvector for this feature
 
 store = create_vector_store(embeddings, store_type='qdrant')
 store.delete_by_id(['doc_123', 'doc_456'])
 ```
 
-### List All Metadata (Qdrant only)
+### List All Metadata (Qdrant and pgvector)
 
 ```python
 store = create_vector_store(embeddings, store_type='qdrant')

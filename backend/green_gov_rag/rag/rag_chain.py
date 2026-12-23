@@ -93,7 +93,7 @@ class RAGChain:
         k = k or self.top_k
 
         # Check if we should use HybridGeospatialSearch for auto-location
-        if use_auto_location and hasattr(self.vector_store, "store"):
+        if use_auto_location:
             # Import here to avoid circular dependency
             from green_gov_rag.rag.hybrid_search import HybridGeospatialSearch
 

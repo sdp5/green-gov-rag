@@ -164,7 +164,12 @@ class RAGAgent:
         """
         import logging
 
+        from green_gov_rag.rag.stores import PgVectorStore
+
         logger = logging.getLogger(__name__)
+
+        if isinstance(self.vector_store, PgVectorStore):
+            return self.vector_store.get_store_info()["document_count"]
 
         # Get the underlying LangChain vector store
         # Factory pattern stores use .store attribute

@@ -29,7 +29,7 @@ class VectorStoreFactory:
 
         Args:
             embeddings: Embeddings model to use
-            store_type: Type of store ('faiss', 'qdrant', 'chromadb').
+            store_type: Type of store ('faiss', 'qdrant', 'pgvector', 'chromadb').
                        If None, uses settings.vector_store_type
             **kwargs: Additional arguments for specific store implementations
 
@@ -59,12 +59,14 @@ class VectorStoreFactory:
             return VectorStoreFactory._create_faiss_store(embeddings, **kwargs)
         elif store_type == "qdrant":
             return VectorStoreFactory._create_qdrant_store(embeddings, **kwargs)
+        elif store_type == "pgvector":
+            return VectorStoreFactory._create_pgvector_store(embeddings, **kwargs)
         elif store_type == "chromadb":
             return VectorStoreFactory._create_chroma_store(embeddings, **kwargs)
         else:
             raise ValueError(
                 f"Unsupported vector store type: {store_type}. "
-                f"Supported types: faiss, qdrant, chromadb"
+                f"Supported types: faiss, qdrant, pgvector, chromadb"
             )
 
     @staticmethod
@@ -111,6 +113,20 @@ class VectorStoreFactory:
         )
 
     @staticmethod
+    def _create_pgvector_store(
+        embeddings: Embeddings,
+        **kwargs,
+    ) -> VectorStoreInterface:
+        """Create a store in the application's PostgreSQL database."""
+        issues = VectorStoreFactory.validate_config("pgvector")["issues"]
+        if issues:
+            raise ValueError("; ".join(issues))
+
+        from green_gov_rag.rag.stores import PgVectorStore
+
+        return PgVectorStore(embeddings=embeddings, **kwargs)
+
+    @staticmethod
     def _create_chroma_store(
         embeddings: Embeddings,
         **kwargs,
@@ -118,7 +134,7 @@ class VectorStoreFactory:
         """Create ChromaDB vector store."""
         # TODO: Implement ChromaDB store
         raise NotImplementedError(
-            "ChromaDB support coming soon. Use 'faiss' or 'qdrant' for now."
+            "ChromaDB support coming soon. Use 'faiss', 'qdrant' or 'pgvector' for now."
         )
 
     @staticmethod
@@ -137,6 +153,9 @@ class VectorStoreFactory:
             available.append("qdrant")
         except ImportError:
             pass
+
+        if VectorStoreFactory.validate_config("pgvector")["valid"]:
+            available.append("pgvector")
 
         # Check if ChromaDB is available
         try:
@@ -192,6 +211,10 @@ class VectorStoreFactory:
                     "Install with: pip install qdrant-client langchain-qdrant"
                 )
 
+        elif store_type == "pgvector":
+            if not (settings.database_url or "").startswith("postgres"):
+                issues.append("pgvector needs DATABASE_URL to be a PostgreSQL database")
+
         elif store_type == "chromadb":
             issues.append("ChromaDB not yet implemented")
 
@@ -218,7 +241,7 @@ def create_vector_store(
 
     Args:
         embeddings: Embeddings model
-        store_type: Type of store (faiss, qdrant, chromadb)
+        store_type: Type of store (faiss, qdrant, pgvector, chromadb)
         **kwargs: Additional store-specific arguments
 
     Returns:

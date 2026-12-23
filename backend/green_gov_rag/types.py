@@ -624,6 +624,7 @@ class VectorStoreType(str, Enum):
 
     FAISS = "faiss"  # Local FAISS index (development)
     QDRANT = "qdrant"  # Qdrant vector database (production)
+    PGVECTOR = "pgvector"  # The application's PostgreSQL database
 
 
 # ============================================================================

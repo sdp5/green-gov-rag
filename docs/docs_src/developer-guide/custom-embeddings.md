@@ -279,10 +279,10 @@ If changing embedding models, you must re-embed all documents:
 
 ```bash
 # Backup existing vector store
-cp -r data/vectors data/vectors.backup
+cp -r data/vector_store data/vector_store.backup
 
-# Re-run ETL pipeline with new embeddings
-greengovrag-cli etl run-pipeline --force-reindex
+# Rebuild the index with the new embeddings
+greengovrag-cli rag index --mode full
 ```
 
 ## Performance Comparison
@@ -439,11 +439,10 @@ CHUNK_OVERLAP=100  # Increase from 50
 
 **Error**: `RuntimeError: mat1 and mat2 shapes cannot be multiplied`
 
-**Solution**: Delete vector store and re-index with correct dimensions
+**Solution**: Rebuild the whole index with the current embedding model
 
 ```bash
-rm -rf data/vectors
-greengovrag-cli etl run-pipeline --force-reindex
+greengovrag-cli rag index --mode full
 ```
 
 ## Cost Optimization

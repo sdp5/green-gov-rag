@@ -167,11 +167,12 @@ FileNotFoundError: [Errno 2] No such file or directory: 'data/vectors/faiss_inde
 
 **Solution**:
 ```bash
-# Create data directory
-mkdir -p data/vectors
-
-# Run ETL to build index
-greengovrag-cli etl run-pipeline --config configs/documents_config.yml
+# Load documents and build the index
+greengovrag-cli etl ingest
+greengovrag-cli etl parse
+greengovrag-cli etl chunk
+greengovrag-cli db load-chunks
+greengovrag-cli rag index --vector-store faiss
 ```
 
 ## LLM Provider Issues

@@ -505,11 +505,21 @@ docker-compose --profile dev up -d
 # Trigger: greengovrag_full_pipeline DAG
 
 # Using CLI (without Airflow)
-docker-compose exec backend greengovrag-cli etl run-pipeline
+docker-compose exec backend sh -c "
+  greengovrag-cli etl ingest &&
+  greengovrag-cli etl parse &&
+  greengovrag-cli etl chunk &&
+  greengovrag-cli db load-chunks &&
+  greengovrag-cli rag index --vector-store qdrant
+"
 
-# Direct Python
+# Without Docker (use the store set in VECTOR_STORE_TYPE)
 cd backend
-python -m green_gov_rag.cli etl run-pipeline --config configs/documents_config.yml
+greengovrag-cli etl ingest
+greengovrag-cli etl parse
+greengovrag-cli etl chunk
+greengovrag-cli db load-chunks
+greengovrag-cli rag index --vector-store qdrant
 ```
 
 ### Adding Document Sources
@@ -684,8 +694,10 @@ aws rds modify-db-instance \
 gh run list --workflow=aws-etl-scheduled.yml
 gh run view RUN_ID --log
 
-# Run locally for debugging
-docker-compose exec backend greengovrag-cli etl run-pipeline --debug
+# Run one step at a time locally to find the one that fails
+docker-compose exec backend greengovrag-cli etl ingest
+docker-compose exec backend greengovrag-cli etl parse
+docker-compose exec backend greengovrag-cli etl chunk
 
 # Check document source configuration
 cat backend/configs/documents_config.yml

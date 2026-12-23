@@ -74,7 +74,13 @@ curl http://localhost:8000/api/health
 
 **Using CLI**:
 ```bash
-docker-compose exec backend greengovrag-cli etl run-pipeline
+docker-compose exec backend sh -c "
+  greengovrag-cli etl ingest &&
+  greengovrag-cli etl parse &&
+  greengovrag-cli etl chunk &&
+  greengovrag-cli db load-chunks &&
+  greengovrag-cli rag index --vector-store qdrant
+"
 ```
 
 ### 6. Query RAG System
@@ -307,7 +313,13 @@ docker-compose exec airflow-scheduler airflow dags list
 **Solution**: Run ETL pipeline:
 
 ```bash
-docker-compose exec backend greengovrag-cli etl run-pipeline
+docker-compose exec backend sh -c "
+  greengovrag-cli etl ingest &&
+  greengovrag-cli etl parse &&
+  greengovrag-cli etl chunk &&
+  greengovrag-cli db load-chunks &&
+  greengovrag-cli rag index --vector-store qdrant
+"
 ```
 
 ## Performance Optimization

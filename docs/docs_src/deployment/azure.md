@@ -221,7 +221,7 @@ az container create \
   --resource-group greengovrag-rg \
   --name greengovrag-etl \
   --image ghcr.io/sdp5/green-gov-rag:latest \
-  --command-line "greengovrag-cli etl run-pipeline" \
+  --command-line "/bin/sh -c 'greengovrag-cli etl ingest && greengovrag-cli etl parse && greengovrag-cli etl chunk && greengovrag-cli db load-chunks && greengovrag-cli rag index --vector-store qdrant'" \
   --environment-variables \
     LLM_PROVIDER=azure \
     DATABASE_URL=<connection-string> \

@@ -80,9 +80,9 @@ result = client.query(
 ```bash
 source backend/.venv/bin/activate
 greengovrag-cli rag query \
-  --query "What are biodiversity offset requirements?" \
-  --lga "Dubbo Regional" \
-  --max-sources 5
+  "What are biodiversity offset requirements?" \
+  --region NSW \
+  --top-k 5
 ```
 
 ## Query Parameters

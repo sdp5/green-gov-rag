@@ -194,8 +194,8 @@ curl http://localhost:6333/health
 
 **Solution**:
 ```bash
-# Re-run ETL pipeline
-greengovrag-cli etl run-pipeline
+# Rebuild the index from existing chunks
+greengovrag-cli rag index --mode full
 ```
 
 ### LLM Provider Issues

@@ -172,10 +172,10 @@ for source in sources:
 Optional but recommended - test that the document can be ingested:
 
 ```bash
-# Run ETL pipeline for your specific source
-greengovrag-cli etl run-pipeline \
-  --config configs/documents_config.yml \
-  --filter-source "Your Document Title"
+# Copy your entry into a small config file of its own, then download and process it
+greengovrag-cli etl ingest --config configs/my_source.yml
+greengovrag-cli etl parse
+greengovrag-cli etl chunk
 ```
 
 ### Step 6: Submit Pull Request

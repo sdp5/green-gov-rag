@@ -344,11 +344,21 @@ GET    /api/admin/system/health          # System health
 ### 1. Run ETL Pipeline
 
 ```bash
-# Using CLI
-greengovrag-cli etl run-pipeline --config configs/documents_config.yml
+# Using CLI (use the store set in VECTOR_STORE_TYPE)
+greengovrag-cli etl ingest
+greengovrag-cli etl parse
+greengovrag-cli etl chunk
+greengovrag-cli db load-chunks
+greengovrag-cli rag index --vector-store faiss
 
 # Using Docker
-docker-compose exec backend greengovrag-cli etl run-pipeline
+docker-compose exec backend sh -c "
+  greengovrag-cli etl ingest &&
+  greengovrag-cli etl parse &&
+  greengovrag-cli etl chunk &&
+  greengovrag-cli db load-chunks &&
+  greengovrag-cli rag index --vector-store qdrant
+"
 
 # Via GitHub Actions (production)
 # Scheduled daily at 2 AM UTC
@@ -359,7 +369,7 @@ docker-compose exec backend greengovrag-cli etl run-pipeline
 
 ```bash
 # Using CLI
-greengovrag-cli rag query --query "Can I clear native vegetation?"
+greengovrag-cli rag query "Can I clear native vegetation?"
 
 # Using API
 curl -X POST http://localhost:8000/api/query \
@@ -424,8 +434,8 @@ VECTOR_STORE_TYPE=qdrant
 
 # Migrate existing data
 python -m green_gov_rag.scripts.migrate_vector_store \
-  --from-type faiss \
-  --to-type qdrant
+  --source faiss \
+  --target qdrant
 ```
 
 ## Testing
@@ -542,7 +552,7 @@ python -c "from sqlalchemy import create_engine; engine = create_engine('postgre
 
 ```bash
 # FAISS index not found
-greengovrag-cli etl run-pipeline  # Rebuild index
+greengovrag-cli rag index --mode full  # Rebuild index
 
 # Qdrant connection timeout
 curl http://localhost:6333/health

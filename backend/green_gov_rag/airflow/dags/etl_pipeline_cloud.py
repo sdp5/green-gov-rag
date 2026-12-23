@@ -83,6 +83,7 @@ with DAG(
     # Task 2: Parse documents into structured JSON
     parse_task = BashOperator(
         task_id="parse_documents",
+        trigger_rule="all_done",
         bash_command="greengovrag-cli etl parse",
         cwd=WORKING_DIR,
         env=STORAGE_ENV,
@@ -92,6 +93,7 @@ with DAG(
     # Task 3: Chunk documents
     chunk_task = BashOperator(
         task_id="chunk_documents",
+        trigger_rule="all_done",
         bash_command="greengovrag-cli etl chunk",
         cwd=WORKING_DIR,
         env=STORAGE_ENV,
@@ -101,6 +103,7 @@ with DAG(
     # Task 4: Load chunks to database
     load_db_task = BashOperator(
         task_id="load_chunks_to_db",
+        trigger_rule="all_done",
         bash_command="greengovrag-cli db load-chunks",
         cwd=WORKING_DIR,
         env=STORAGE_ENV,
@@ -110,6 +113,7 @@ with DAG(
     # Task 5: Build vector store
     index_task = BashOperator(
         task_id="build_vector_index",
+        trigger_rule="all_done",
         bash_command=(
             "greengovrag-cli rag index "
             "--vector-store qdrant "
@@ -140,6 +144,9 @@ with DAG(
         >> index_task
         >> test_query_task
     )
+    # Stages run even if an earlier one failed for some documents. This makes the
+    # DAG run fail in that case, instead of taking its status from the last task.
+    [ingest_task, parse_task, chunk_task, load_db_task] >> test_query_task
 
 
 # --- Cloud Storage Sensor DAGs ---

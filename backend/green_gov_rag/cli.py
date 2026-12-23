@@ -74,6 +74,13 @@ console = Console()
 CHANGED_DOCS_KEY = "chunks/changed_docs.json"
 
 
+def _exit_if_failed(failed: list[str]) -> None:
+    """Exit with an error if any document failed, after processing the rest."""
+    if failed:
+        console.print(f"[red]✗ {len(failed)} failed: {', '.join(failed)}[/red]")
+        raise typer.Exit(1)
+
+
 def _source_hash(adapter: ETLStorageAdapter, metadata_key: str) -> str | None:
     """Return the source file hash recorded in a metadata file, if any."""
     if not adapter.file_exists(metadata_key):
@@ -171,10 +178,14 @@ def etl_ingest(
             "[bold yellow]Refreshing metadata sidecars for existing files...[/bold yellow]"
         )
 
-    ingest.ingest_documents(
+    stats = ingest.ingest_documents(
         config_path=config_path,
         refresh_metadata=refresh_metadata,
     )
+    problems = stats["failed"] + stats["errors"]
+    if problems:
+        console.print(f"[red]✗ Ingestion finished with {problems} problem(s)[/red]")
+        raise typer.Exit(1)
 
     console.print(
         "[bold green]✓ Ingestion complete. Documents saved to configured storage.[/bold green]",
@@ -220,6 +231,7 @@ def etl_parse(
     console.print(f"Found {len(doc_keys)} document(s) in inbound/")
 
     parsed_count = 0
+    failed: list[str] = []
     skipped_count = 0
 
     for doc_key in doc_keys:
@@ -263,6 +275,7 @@ def etl_parse(
             console.print(f"  ✓ Parsed: {Path(doc_key).name} ({n} elements)")
         except Exception as e:
             console.print(f"  ✗ Failed to parse {Path(doc_key).name}: {e}", style="red")
+            failed.append(Path(doc_key).name)
 
     console.print(
         f"[bold green]✓ Parsed {parsed_count} documents to processed/[/bold green]",
@@ -271,6 +284,7 @@ def etl_parse(
         console.print(
             f"[dim]Checkpoint: Skipped {skipped_count} already-parsed files[/dim]"
         )
+    _exit_if_failed(failed)
 
 
 @etl_app.command("chunk")
@@ -343,6 +357,7 @@ def etl_chunk(
     console.print(f"Found {len(parsed_keys)} parsed file(s) in processed/")
 
     chunked_count = 0
+    failed: list[str] = []
     skipped_count = 0
 
     for parsed_key in parsed_keys:
@@ -379,6 +394,7 @@ def etl_chunk(
             console.print(
                 f"  ✗ Failed to chunk {Path(parsed_key).name}: {e}", style="red"
             )
+            failed.append(Path(parsed_key).name)
 
     console.print(
         f"[bold green]✓ Chunked {chunked_count} documents to chunks/[/bold green]",
@@ -387,6 +403,7 @@ def etl_chunk(
         console.print(
             f"[dim]Delta mode: Skipped {skipped_count} already-chunked files[/dim]"
         )
+    _exit_if_failed(failed)
 
 
 @etl_app.command("embed")
@@ -426,6 +443,7 @@ def etl_embed(
     console.print(f"Found {len(chunk_keys)} chunk file(s) in chunks/")
 
     embedded_files = 0
+    failed: list[str] = []
 
     for chunk_key in chunk_keys:
         try:
@@ -447,10 +465,12 @@ def etl_embed(
             console.print(
                 f"  ✗ Failed to embed {Path(chunk_key).name}: {e}", style="red"
             )
+            failed.append(Path(chunk_key).name)
 
     console.print(
         f"[bold green]✓ Embedding complete — {embedded_files} files processed[/bold green]"
     )
+    _exit_if_failed(failed)
 
 
 @etl_app.command("tag-metadata")
@@ -482,6 +502,7 @@ def etl_tag_metadata(
 
     tagger = MetadataTagger(model_name=model)
     tagged_count = 0
+    failed: list[str] = []
 
     txt_keys = adapter.list_files_by_prefix("processed/", suffix=".txt")
     console.print(f"Found {len(txt_keys)} text file(s) in processed/")
@@ -508,10 +529,12 @@ def etl_tag_metadata(
             console.print(f"  ✓ Tagged: {Path(txt_key).name}")
         except Exception as e:
             console.print(f"  ✗ Failed to tag {Path(txt_key).name}: {e}", style="red")
+            failed.append(Path(txt_key).name)
 
     console.print(
         f"[bold green]✓ Tagged {tagged_count} documents to tagged/[/bold green]",
     )
+    _exit_if_failed(failed)
 
 
 @etl_app.command("monitor")
@@ -655,24 +678,13 @@ def etl_monitor(
                             f"  [dim]Deleting old vectors for {len(changed_doc_ids)} changed document(s)...[/dim]"
                         )
                         total_deleted = 0
-                        failed_deletions = []
                         for doc_id in changed_doc_ids:
-                            try:
-                                deleted = vs.delete_by_metadata({"document_id": doc_id})
-                                total_deleted += deleted
-                            except Exception as e:
-                                failed_deletions.append(doc_id)
-                                console.print(
-                                    f"  [yellow]⚠ Failed to delete vectors for {doc_id}: {e}[/yellow]"
-                                )
+                            # A failure must stop here: adding would duplicate
+                            total_deleted += vs.delete_by_metadata(
+                                {"document_id": doc_id}
+                            )
 
                         console.print(f"  ✓ Deleted {total_deleted} stale chunks")
-
-                        if failed_deletions:
-                            console.print(
-                                f"  [yellow]⚠ {len(failed_deletions)} document(s) had deletion errors — "
-                                f"run 'greengovrag-cli rag index --mode full' to ensure a clean index[/yellow]"
-                            )
                     else:
                         console.print(
                             "  [dim]No changed document IDs in monitoring results — skipping deletion[/dim]"
@@ -681,14 +693,21 @@ def etl_monitor(
                     console.print(
                         "  [dim]Adding updated chunks to vector store...[/dim]"
                     )
-                    vs.add_chunks(chunks)
-                    console.print(f"  ✓ Indexed {len(chunks)} chunks")
+                    # The rest are already indexed, and were not deleted above
+                    changed_chunks = [
+                        chunk
+                        for chunk in chunks
+                        if chunk["metadata"].get("document_id") in changed_doc_ids
+                    ]
+                    vs.add_chunks(changed_chunks)
+                    console.print(f"  ✓ Indexed {len(changed_chunks)} chunks")
 
                 except Exception as e:
                     console.print(f"  [red]✗ Vector index update failed: {e}[/red]")
                     console.print(
                         "  [dim]Tip: Run 'greengovrag-cli rag index --mode full' to rebuild manually[/dim]"
                     )
+                    raise typer.Exit(1)
 
             console.print("[bold green]✓ ETL Pipeline completed![/bold green]")
         else:
@@ -697,6 +716,14 @@ def etl_monitor(
             )
     else:
         console.print("\n[dim]No changes detected[/dim]")
+
+    sources_failed = results.get("sources_failed", 0)
+    if sources_failed:
+        console.print(f"[red]✗ {sources_failed} source(s) failed[/red]")
+        raise typer.Exit(1)
+    if not results.get("sources_checked", 0):
+        console.print("[red]✗ No sources are registered; nothing was checked[/red]")
+        raise typer.Exit(1)
 
 
 @etl_app.command("pipeline")
@@ -1352,6 +1379,7 @@ def load_chunks() -> None:
     total_documents = 0
     total_chunks = 0
     changed_count = 0
+    failed: list[str] = []
     pending = _read_changed_docs(adapter)  # not indexed yet, from earlier runs
 
     for chunk_key in chunk_keys:
@@ -1372,6 +1400,7 @@ def load_chunks() -> None:
                     f"[yellow]Warning: {chunk_name} contains legacy string format. "
                     f"Please re-run chunking to generate proper metadata.[/yellow]"
                 )
+                failed.append(chunk_name)
                 continue
 
             # Extract document-level metadata from first chunk
@@ -1504,8 +1533,10 @@ def load_chunks() -> None:
                 f"[red]Error loading {chunk_name}: missing {e} in its metadata. "
                 f"Re-run ingest, parse and chunk.[/red]"
             )
+            failed.append(chunk_name)
         except Exception as e:
             console.print(f"[red]Error loading {chunk_name}: {e}[/red]")
+            failed.append(chunk_name)
             continue
 
     console.print(
@@ -1518,6 +1549,7 @@ def load_chunks() -> None:
         f"[dim]{changed_count} document(s) changed, {len(pending)} waiting to be "
         f"indexed[/dim]"
     )
+    _exit_if_failed(failed)
 
 
 # ============================================================================

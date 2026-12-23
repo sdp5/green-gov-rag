@@ -147,7 +147,7 @@ def _build_error_message_json(
 def ingest_documents(
     config_path: str | Path | None = None,
     refresh_metadata: bool = False,
-) -> list[str]:
+) -> dict[str, int]:
     """Ingest documents from config — unified path for all storage backends.
 
     Delegates download/validation/storage to ETLStorageAdapter.download_and_store().
@@ -163,7 +163,8 @@ def ingest_documents(
             files using current plugin metadata.
 
     Returns:
-        List of document IDs processed
+        Counts per outcome. "failed" and "errors" are problems from this run;
+        "needs_attention" are known failures that are no longer retried.
     """
     from green_gov_rag.etl.sources.factory import DocumentSourceFactory
 
@@ -181,7 +182,6 @@ def ingest_documents(
     print(f"Storage: {adapter.provider} ({adapter.container})")
 
     factory = DocumentSourceFactory()
-    document_ids: list[str] = []
     seen_ids: set[str] = set()
     stats = {
         "downloaded": 0,
@@ -207,6 +207,7 @@ def ingest_documents(
                 print(f"❌ Validation failed: {doc_config.get('title')}")
                 for error in validation.errors:
                     print(f"   - {error}")
+                stats["errors"] += 1
                 continue
 
             if validation.warnings:
@@ -269,7 +270,6 @@ def ingest_documents(
                             db_source_record,
                             refresh_metadata,
                             stats,
-                            document_ids,
                         )
 
                     elif result.change_type == "skipped_failure":
@@ -288,7 +288,6 @@ def ingest_documents(
                             doc_id,
                             db_source_record,
                             stats,
-                            document_ids,
                         )
 
                     else:
@@ -315,9 +314,10 @@ def ingest_documents(
                 exc_info=True,
             )
             print(f"❌ Failed to process document config: {doc_config.get('title')}")
+            stats["errors"] += 1
 
     _print_stats(stats, len(documents))
-    return document_ids
+    return stats
 
 
 # ---------------------------------------------------------------------------
@@ -333,7 +333,6 @@ def _handle_unchanged(
     db_source_record: DocumentSource | None,
     refresh_metadata: bool,
     stats: dict[str, int],
-    document_ids: list[str],
 ) -> None:
     """Handle an unchanged file — upsert DB records, optionally refresh metadata."""
     try:
@@ -364,6 +363,8 @@ def _handle_unchanged(
     except Exception as db_exc:
         logger.warning("Failed to upsert DB record for %s: %s", url, db_exc)
         print(f"  ⚠️  DB upsert failed for {doc_id}: {db_exc}")
+        stats["errors"] += 1
+        return
 
     if refresh_metadata:
         print(f"🔄 Refreshed metadata: {url} (ID: {doc_id})")
@@ -372,7 +373,6 @@ def _handle_unchanged(
         print(f"⏭️  Skipped (unchanged): {url} (ID: {doc_id})")
 
     stats["skipped"] += 1
-    document_ids.append(doc_id)
 
 
 def _handle_success(
@@ -382,7 +382,6 @@ def _handle_success(
     doc_id: str,
     db_source_record: DocumentSource | None,
     stats: dict[str, int],
-    document_ids: list[str],
 ) -> None:
     """Handle a successful download — write DB records + version."""
     try:
@@ -414,6 +413,8 @@ def _handle_success(
     except Exception as db_exc:
         logger.warning("Failed to write DB record for %s: %s", url, db_exc)
         print(f"  ⚠️  DB write failed for {doc_id}: {db_exc}")
+        stats["errors"] += 1
+        return
 
     label = "Updated" if result.change_type == "updated" else "Downloaded"
     print(f"✅ {label}: {url} (ID: {doc_id})")
@@ -422,7 +423,6 @@ def _handle_success(
         stats["updated"] += 1
     else:
         stats["downloaded"] += 1
-    document_ids.append(doc_id)
 
 
 def _handle_failure(

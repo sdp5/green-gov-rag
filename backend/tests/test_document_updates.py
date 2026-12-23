@@ -24,10 +24,12 @@ from green_gov_rag.api.services import monitoring_service
 from green_gov_rag.config import settings
 from green_gov_rag.etl import db_writer
 from green_gov_rag.etl.sources.base import ChangeDetectionResult, DiscoveredDocument
+from green_gov_rag.etl.sources.cer_emissions import CEREmissionsSource
 from green_gov_rag.etl.sources.factory import DocumentSourceFactory
 from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
 from green_gov_rag.models import Chunk, DocumentFile
 from green_gov_rag.models.document_version import DocumentVersion
+from green_gov_rag.types import VectorStoreType
 
 URL_A = "https://council-a.example.gov.au/Tree-Policy.pdf"
 URL_B = "https://council-b.example.gov.au/Tree-Policy.pdf"
@@ -387,7 +389,7 @@ def test_failed_update_keeps_the_stored_copy(pipeline):
     good_hash = pipeline.rows(DocumentFile)[0].content_hash
 
     pipeline.site.pages[URL_A] = b""
-    pipeline.ingest()
+    assert exit_code("etl", "ingest", "--config", str(pipeline.config)) == 1
 
     assert b"Rule one" in pipeline.adapter.ensure_local(key).read_bytes()
     assert pipeline.rows(DocumentFile)[0].content_hash == good_hash
@@ -437,3 +439,153 @@ def test_monitoring_recognises_ingested_documents(pipeline):
     source.changed = True
     assert check() == "updated"
     assert len(pipeline.rows(DocumentVersion)) == 1
+
+
+# --- Failures -------------------------------------------------------------
+
+
+def exit_code(*args: str) -> int:
+    """Run one CLI command and return its exit code."""
+    return CliRunner().invoke(cli.app, list(args)).exit_code
+
+
+def test_failed_download_fails_ingest_but_keeps_the_rest(pipeline):
+    """One missing page must be reported, and must not block other documents."""
+    pipeline.site.pages = {URL_A: page("Rule A.")}
+    pipeline.configure(entry(URL_B, "B"), entry(URL_A, "A"))
+    ingest = ("etl", "ingest", "--config", str(pipeline.config))
+
+    assert exit_code(*ingest) == 1
+    assert len(pipeline.adapter.list_inbound_files([".html"])) == 1
+
+    # After three identical failures it is left to the dashboard
+    assert exit_code(*ingest) == 1
+    assert exit_code(*ingest) == 1
+    assert exit_code(*ingest) == 0
+
+
+def test_invalid_config_entry_fails_ingest(pipeline):
+    """An entry that can't be ingested must not look like success."""
+    pipeline.configure(entry(URL_A, spatial_metadata={}))
+    assert exit_code("etl", "ingest", "--config", str(pipeline.config)) == 1
+
+
+def test_database_failure_fails_ingest(pipeline):
+    """Downloads without database records must not look like success."""
+    pipeline.site.pages = {URL_A: page("Rule A.")}
+    pipeline.configure(entry(URL_A))
+    SQLModel.metadata.drop_all(pipeline.engine)
+    assert exit_code("etl", "ingest", "--config", str(pipeline.config)) == 1
+
+
+@pytest.mark.parametrize(
+    ("command", "broken"),
+    [
+        (("etl", "parse"), "parse_file_structured"),
+        (("etl", "chunk"), "TextChunker.chunk_with_hierarchy"),
+        (("db", "load-chunks"), "replace_chunks"),
+    ],
+)
+def test_stage_fails_if_any_document_does(pipeline, monkeypatch, command, broken):
+    """Each stage must process what it can and still report the failure."""
+    pipeline.site.pages = {URL_A: page("Rule A."), URL_B: page("Rule B.")}
+    pipeline.configure(entry(URL_A, "A"), entry(URL_B, "B"))
+    pipeline.ingest()
+    for earlier in (("etl", "parse"), ("etl", "chunk"), ("db", "load-chunks")):
+        if earlier == command:
+            break
+        pipeline.run(*earlier)
+
+    owner, _, name = broken.rpartition(".")
+    target = getattr(cli, owner) if owner else cli
+    original = getattr(target, name)
+    calls: list[int] = []
+
+    def fail_first(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("broken document")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(target, name, fail_first)
+    assert exit_code(*command) == 1
+    assert len(calls) == 2
+    assert exit_code(*command) == 0  # only the failed document is left
+
+
+def test_failed_source_fails_monitoring(pipeline, monkeypatch):
+    """A source that can't be checked must not look like 'no changes'."""
+
+    async def monitor(_self, _source_type):
+        raise RuntimeError("site down")
+
+    service = monitoring_service.MonitoringService
+    monkeypatch.setattr(service, "monitor_source", monitor)
+    monkeypatch.setattr(
+        monitoring_service.DocumentSourceRegistry,
+        "get_all_sources",
+        lambda _: {"cer_emissions": CEREmissionsSource},
+    )
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    result = CliRunner().invoke(cli.app, ["etl", "monitor"])
+    assert result.exit_code == 1
+    assert "1 source(s) failed" in result.output
+
+
+def test_monitoring_nothing_is_a_failure(pipeline, monkeypatch):
+    """With no sources to check, 'no changes' would be misleading."""
+    monkeypatch.setattr(
+        monitoring_service.DocumentSourceRegistry, "get_all_sources", lambda _: {}
+    )
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    assert exit_code("etl", "monitor") == 1
+
+
+def test_monitoring_reindexes_only_changed_documents(pipeline, monkeypatch):
+    """`--trigger-etl` must not add unchanged documents a second time."""
+    pipeline.site.pages = {URL_A: page("Rule A."), URL_B: page("Rule B.")}
+    pipeline.configure(entry(URL_A, "A"), entry(URL_B, "B"))
+    pipeline.load()
+    pipeline.index()
+
+    changed = _document_id(URL_A)
+
+    async def monitor(_self):
+        return {
+            "sources_checked": 1,
+            "total_updated": 1,
+            "changed_document_ids": [changed],
+        }
+
+    class FakePipeline:
+        def __init__(self, **_):
+            pass
+
+        def load_and_parse_documents(self, _path):
+            return []
+
+        def auto_tag_documents(self, documents):
+            return documents
+
+        def chunk_documents(self, _documents):
+            return [
+                {
+                    "content": text,
+                    "metadata": {"document_id": doc_id, "file_id": doc_id},
+                }
+                for text, doc_id in (
+                    ("Rule A amended.", changed),
+                    ("Rule B.", _document_id(URL_B)),
+                )
+            ]
+
+    monkeypatch.setattr(
+        monitoring_service.MonitoringService, "monitor_all_sources", monitor
+    )
+    monkeypatch.setattr(cli, "EnhancedETLPipeline", FakePipeline)
+    monkeypatch.setattr(settings, "vector_store_type", VectorStoreType.QDRANT)
+    asyncio.set_event_loop(asyncio.new_event_loop())
+    pipeline.run("etl", "monitor", "--trigger-etl")
+
+    texts = sorted(point["page_content"] for point in pipeline.points())
+    assert texts == ["Rule A amended.", "Rule B."]

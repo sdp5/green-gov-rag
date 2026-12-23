@@ -340,13 +340,8 @@ def _get_failed_download_pairs() -> list[tuple[DocumentFile, DocumentSource]]:
             .where(DocumentFile.status == "download_failed")
             .where(DocumentFile.source_id == DocumentSource.id)
         ).all()
-        # Expunge so objects are usable outside session
-        pairs = []
-        for doc_file, doc_source in results:
-            session.expunge(doc_file)
-            session.expunge(doc_source)
-            pairs.append((doc_file, doc_source))
-        return pairs
+        # Loaded objects stay readable after the session closes
+        return [(doc_file, doc_source) for doc_file, doc_source in results]
 
 
 def _to_failure_item(

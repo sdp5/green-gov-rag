@@ -399,7 +399,9 @@ def get_document_file_by_id(file_id: str) -> Optional[DocumentFile]:
 def get_existing_file_error_data(
     source_id: str, file_url: str
 ) -> dict[str, Any] | None:
-    """Read previous attempt history from a download_failed DocumentFile.
+    """Read previous attempt history from a file that hasn't downloaded yet.
+
+    Includes 'pending' files, which are failures an admin has reset for retry.
 
     Args:
         source_id: Parent document source ID
@@ -415,7 +417,7 @@ def get_existing_file_error_data(
             select(DocumentFile)
             .where(DocumentFile.source_id == source_id)
             .where(DocumentFile.file_url == file_url)
-            .where(DocumentFile.status == "download_failed")
+            .where(col(DocumentFile.status).in_(["download_failed", "pending"]))
         )
         doc_file = session.exec(statement).first()
         if not doc_file or not doc_file.error_message:

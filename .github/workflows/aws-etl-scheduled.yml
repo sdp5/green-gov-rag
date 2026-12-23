@@ -115,7 +115,7 @@ jobs:
                 ],
                 \"command\": [
                   \"sh\", \"-c\",
-                  \"echo '=== Step 1: Ingest documents ===' && greengovrag-cli etl ingest --config /app/configs/documents_config.yml && echo '=== Step 2: Parse documents ===' && greengovrag-cli etl parse --accurate && echo '=== Step 3: Chunk documents ===' && greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 --mode auto && echo '=== Step 4: Load chunks to database ===' && greengovrag-cli db load-chunks && echo '=== Step 5: Index to Qdrant ===' && greengovrag-cli rag index --vector-store qdrant --collection greengovrag --batch-size 100 --mode auto\"
+                  \"s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse --accurate || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 --mode auto || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --batch-size 100 --mode auto || s=1; exit \$s\"
                 ]
               }]
             }" \

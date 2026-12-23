@@ -7,8 +7,8 @@ documents:
   - title: EPBC Act – Environment Protection and Biodiversity Conservation
     source_url: https://www.legislation.gov.au/Series/C2004A00485
     download_urls:
-      - https://www.legislation.gov.au/C2004A00485/2025-03-28/2025-03-28/text/original/pdf/1
-      - https://www.legislation.gov.au/C2004A00485/2025-03-28/2025-03-28/text/original/pdf/2
+      - https://www.legislation.gov.au/C2004A00485/2025-10-31/2025-10-31/text/original/pdf/1
+      - https://www.legislation.gov.au/C2004A00485/2025-10-31/2025-10-31/text/original/pdf/2
     jurisdiction: federal
     category: legislation
     topic: biodiversity
@@ -328,8 +328,7 @@ documents:
   - title: Environment Protection and Biodiversity Conservation Regulations 2000
     source_url: https://www.legislation.gov.au/Series/F2000B00190
     download_urls:
-      - https://www.legislation.gov.au/C2004A00485/2025-10-31/2025-10-31/text/original/pdf/1
-      - https://www.legislation.gov.au/C2004A00485/2025-10-31/2025-10-31/text/original/pdf/2
+      - https://www.legislation.gov.au/F2000B00190/2024-10-14/2024-10-14/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: biodiversity
@@ -345,9 +344,9 @@ documents:
       applies_to_point: false
 
   - title: National Greenhouse and Energy Reporting Regulations 2008
-    source_url: https://www.legislation.gov.au/Series/F2008L02309
+    source_url: https://www.legislation.gov.au/Series/F2008L02230
     download_urls:
-      - https://www.legislation.gov.au/C2007A00175/2025-11-03/2025-11-03/text/original/pdf
+      - https://www.legislation.gov.au/F2008L02230/2026-07-01/2026-07-01/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
@@ -376,9 +375,9 @@ documents:
       applies_to_point: false
 
   - title: National Greenhouse and Energy Reporting Safeguard Mechanism Rule 2015
-    source_url: https://www.legislation.gov.au/Series/F2015L00126
+    source_url: https://www.legislation.gov.au/Series/F2015L01637
     download_urls:
-      - https://www.legislation.gov.au/C2007A00175/2025-11-03/2025-11-03/text/original/pdf
+      - https://www.legislation.gov.au/F2015L01637/2024-08-31/2024-08-31/text/original/pdf
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting

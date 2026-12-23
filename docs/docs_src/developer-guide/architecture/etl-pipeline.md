@@ -131,7 +131,7 @@ documents:
     topic: "emissions_reporting"
     region: "Australia"
     download_urls:
-      - "https://www.cleanenergyregulator.gov.au/NGER/Published-information/publications/fact-sheets/nger-guide.pdf"
+      - "https://cer.gov.au/document/estimating-emissions-and-energy-fuel-combustion-guideline"
 
     # ESG metadata (optional - can be auto-tagged)
     esg_metadata:

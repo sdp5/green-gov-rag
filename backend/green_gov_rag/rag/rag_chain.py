@@ -93,7 +93,7 @@ class RAGChain:
         k = k or self.top_k
 
         # Check if we should use HybridGeospatialSearch for auto-location
-        if use_auto_location and hasattr(self.vector_store, "store"):
+        if use_auto_location:
             # Import here to avoid circular dependency
             from green_gov_rag.rag.hybrid_search import HybridGeospatialSearch
 
@@ -228,10 +228,7 @@ if __name__ == "__main__":
     # Quick demo
     store = VectorStoreClass(
         index_path="faiss_index",
-        embeddings=ChunkEmbedderClass(
-            provider="huggingface",
-            model_name="sentence-transformers/all-MiniLM-L6-v2",
-        ).embedder,
+        embeddings=ChunkEmbedderClass().embedder,
     )
     embedder = ChunkEmbedderClass()
     rag_chain = RAGChain(vector_store=store, embedder=embedder)

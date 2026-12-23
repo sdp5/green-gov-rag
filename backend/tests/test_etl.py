@@ -13,7 +13,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from green_gov_rag.etl import chunker, ingest, loader, utils, validators
+from green_gov_rag.etl import chunker, loader, utils, validators
 
 RAW_DIR = Path("data/raw")
 PROCESSED_DIR = Path("data/processed")
@@ -429,34 +429,44 @@ def test_loader_invalid_yaml(tmp_path):
 # ============================================================================
 
 
-def test_ingest_download(monkeypatch):
-    """Test document download mocking."""
-    called = {}
+def test_download_file_success(monkeypatch, tmp_path):
+    """Test download_file writes content to disk on success."""
+    from green_gov_rag.etl import download
 
-    def fake_download(docs, out_dir):
-        called["yes"] = True
-        return ["dummy.txt"]
+    class FakeResp:
+        status_code = 200
+        content = b"PDF content here"
+        headers = {}
 
-    monkeypatch.setattr(ingest, "download_documents", fake_download)
-    docs = [{"title": "Test Doc", "download_urls": ["http://example.com"]}]
-    result = ingest.download_documents(docs, str(RAW_DIR))
-    assert called.get("yes") is True
-    assert isinstance(result, list)
+        def raise_for_status(self):
+            pass
+
+    monkeypatch.setattr(download.requests, "get", lambda *a, **kw: FakeResp())
+    dest = tmp_path / "out.pdf"
+    result = download.download_file("http://example.com/doc.pdf", str(dest))
+    assert result.success is True
+    assert dest.read_bytes() == b"PDF content here"
 
 
-def test_ingest_download_multiple_docs(monkeypatch):
-    """Test downloading multiple documents."""
+def test_download_file_failure(monkeypatch, tmp_path):
+    """Test download_file returns failure result on HTTP error."""
+    from green_gov_rag.etl import download
 
-    def fake_download(docs, out_dir):
-        return [f"doc_{i}.pdf" for i in range(len(docs))]
+    class FakeResp:
+        status_code = 404
+        content = b""
+        headers = {}
 
-    monkeypatch.setattr(ingest, "download_documents", fake_download)
-    docs = [
-        {"title": "Doc 1", "download_urls": ["http://example.com/1.pdf"]},
-        {"title": "Doc 2", "download_urls": ["http://example.com/2.pdf"]},
-    ]
-    result = ingest.download_documents(docs, str(RAW_DIR))
-    assert len(result) == 2
+        def raise_for_status(self):
+            raise download.requests.exceptions.HTTPError("404")
+
+    monkeypatch.setattr(download.requests, "get", lambda *a, **kw: FakeResp())
+    dest = tmp_path / "out.pdf"
+    result = download.download_file(
+        "http://example.com/missing.pdf", str(dest), retries=1
+    )
+    assert result.success is False
+    assert "http_404" in result.failure_reason
 
 
 # ============================================================================

@@ -96,6 +96,7 @@ jobs:
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
           AZURE_OPENAI_API_VERSION: ${{ vars.AZURE_OPENAI_API_VERSION }}
+          EMBEDDING_PROVIDER: ${{ vars.EMBEDDING_PROVIDER }}
           EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
           VECTOR_STORE_TYPE: ${{ vars.VECTOR_STORE_TYPE }}
           ENABLE_CACHE: ${{ vars.ENABLE_CACHE }}
@@ -120,6 +121,7 @@ jobs:
             --context llm_model="${LLM_MODEL}" \
             --context azure_openai_deployment="${AZURE_OPENAI_DEPLOYMENT}" \
             --context azure_openai_api_version="${AZURE_OPENAI_API_VERSION}" \
+            --context embedding_provider="${EMBEDDING_PROVIDER}" \
             --context embedding_model="${EMBEDDING_MODEL}" \
             --context vector_store_type="${VECTOR_STORE_TYPE}" \
             --context enable_cache="${ENABLE_CACHE}" \
@@ -142,6 +144,7 @@ jobs:
           LLM_MODEL: ${{ vars.LLM_MODEL }}
           AZURE_OPENAI_DEPLOYMENT: ${{ vars.AZURE_OPENAI_DEPLOYMENT }}
           AZURE_OPENAI_API_VERSION: ${{ vars.AZURE_OPENAI_API_VERSION }}
+          EMBEDDING_PROVIDER: ${{ vars.EMBEDDING_PROVIDER }}
           EMBEDDING_MODEL: ${{ vars.EMBEDDING_MODEL }}
           VECTOR_STORE_TYPE: ${{ vars.VECTOR_STORE_TYPE }}
           ENABLE_CACHE: ${{ vars.ENABLE_CACHE }}
@@ -166,6 +169,7 @@ jobs:
             --context llm_model="${LLM_MODEL}" \
             --context azure_openai_deployment="${AZURE_OPENAI_DEPLOYMENT}" \
             --context azure_openai_api_version="${AZURE_OPENAI_API_VERSION}" \
+            --context embedding_provider="${EMBEDDING_PROVIDER}" \
             --context embedding_model="${EMBEDDING_MODEL}" \
             --context vector_store_type="${VECTOR_STORE_TYPE}" \
             --context enable_cache="${ENABLE_CACHE}" \

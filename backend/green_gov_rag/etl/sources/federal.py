@@ -130,7 +130,7 @@ class FederalLegislationSource(DocumentSource):
             url: Download URL
 
         Returns:
-            Document ID like "federal_legislation_epbc_act_2025"
+            Document ID like "epbc_act_3f2a9c0b1d4e5f67"
         """
         return self._generate_document_id(url)
 

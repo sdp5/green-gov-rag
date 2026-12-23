@@ -72,7 +72,7 @@ class RAGAgent:
 
         # Initialize embedder if not provided
         if embedder is None:
-            embedder = ChunkEmbedder(provider="huggingface")
+            embedder = ChunkEmbedder()
 
         self.embedder = embedder
 
@@ -126,6 +126,8 @@ class RAGAgent:
         """
         import logging
 
+        from green_gov_rag.config import settings
+
         logger = logging.getLogger(__name__)
 
         try:
@@ -139,12 +141,12 @@ class RAGAgent:
                     "RAG queries will fail until documents are indexed.\n\n"
                     "To fix this, run the document ingestion pipeline:\n"
                     "  greengovrag-cli etl ingest --config configs/documents_config.yml\n"
-                    "  greengovrag-cli etl parse --input data/raw --output data/processed\n"
-                    "  greengovrag-cli etl chunk --input data/processed --output data/chunks\n"
-                    "  greengovrag-cli rag index --chunks data/chunks\n\n"
-                    "Or if using Docker:\n"
-                    "  docker-compose run --rm backend greengovrag-cli etl ingest\n"
-                    "  docker-compose run --rm backend greengovrag-cli rag index"
+                    "  greengovrag-cli etl parse\n"
+                    "  greengovrag-cli etl chunk\n"
+                    "  greengovrag-cli db load-chunks\n"
+                    f"  greengovrag-cli rag index --vector-store {settings.vector_store_type.value}\n\n"
+                    "If using Docker, prefix each command with: "
+                    "docker-compose run --rm backend"
                 )
             else:
                 logger.info(f"Vector store validated: {doc_count} documents indexed")
@@ -162,7 +164,12 @@ class RAGAgent:
         """
         import logging
 
+        from green_gov_rag.rag.stores import PgVectorStore
+
         logger = logging.getLogger(__name__)
+
+        if isinstance(self.vector_store, PgVectorStore):
+            return self.vector_store.get_store_info()["document_count"]
 
         # Get the underlying LangChain vector store
         # Factory pattern stores use .store attribute
@@ -284,10 +291,7 @@ if __name__ == "__main__":
     # Initialize the vector store (load prebuilt FAISS or Qdrant store)
     vector_store = VectorStore(
         index_path="faiss_index",
-        embeddings=ChunkEmbedder(
-            provider="huggingface",
-            model_name="sentence-transformers/all-MiniLM-L6-v2",
-        ).embedder,
+        embeddings=ChunkEmbedder().embedder,
     )
     # Load existing vector store from
     vector_store = vector_store.load(path="data/processed/faiss_index")

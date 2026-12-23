@@ -49,19 +49,17 @@ jobs:
       - name: Run ETL via Azure Container App Job
         id: run-etl-azure
         run: |
-          STORAGE_ACCOUNT="${{ steps.azure-resources.outputs.storage_account }}"
-
           echo "Starting Azure Container App Job: ${{ steps.azure-resources.outputs.job_name }}"
           echo ""
           echo "Full ETL pipeline: ingest → parse → chunk → load → index"
-          echo "Hybrid approach: Azure Blob for persistence, ephemeral storage for processing"
+          echo "Every stage reads and writes Azure Blob Storage directly"
           echo ""
 
           # Update job with full pipeline command
           az containerapp job update \
             --name ${{ steps.azure-resources.outputs.job_name }} \
             --resource-group ${{ steps.azure-resources.outputs.resource_group }} \
-            --args "sh,-c,echo '=== Step 1: Ingest documents to Blob Storage ===' && greengovrag-cli etl ingest --config /app/configs/documents_config.yml && echo '=== Step 2: Download from Blob and parse ===' && az storage blob download-batch --source documents --destination /app/data/raw/ --account-name $STORAGE_ACCOUNT --auth-mode login --no-progress && greengovrag-cli etl parse --input /app/data/raw --output /app/data/processed && echo '=== Step 3: Chunk and upload to Blob ===' && greengovrag-cli etl chunk --input /app/data/processed --output /app/data/chunks --chunk-size 500 --chunk-overlap 100 && az storage blob upload-batch --source /app/data/chunks --destination chunks --account-name $STORAGE_ACCOUNT --auth-mode login --no-progress && echo '=== Step 4: Load chunks to database ===' && greengovrag-cli db load-chunks --chunks-dir /app/data/chunks --batch-size 100 && echo '=== Step 5: Index to Qdrant ===' && greengovrag-cli rag index --chunks /app/data/chunks --vector-store qdrant --collection greengovrag --model \$EMBEDDING_MODEL --mode auto"
+            --args "sh,-c,s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --mode auto || s=1; exit \$s"
 
           # Start the ETL job execution
           JOB_EXECUTION=$(az containerapp job start \

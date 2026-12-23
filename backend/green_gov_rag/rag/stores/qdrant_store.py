@@ -119,12 +119,15 @@ class QdrantVectorStore(VectorStoreInterface):
         self.store.add_documents(docs)
         logger.info(f"Added {len(docs)} documents to Qdrant")
 
-    def build_store(self, chunks: list[dict], batch_size: int = 100) -> None:
+    def build_store(
+        self, chunks: list[dict], batch_size: int = 100, recreate: bool = False
+    ) -> None:
         """Build Qdrant collection from chunks using batched processing.
 
         Args:
             chunks: List of chunk dictionaries
             batch_size: Number of documents to process per batch (default: 100)
+            recreate: Drop the existing collection first, instead of adding to it
         """
         if (
             not hasattr(self, "LangChainQdrantVectorStore")
@@ -165,6 +168,7 @@ class QdrantVectorStore(VectorStoreInterface):
             api_key=self.api_key,
             collection_name=self.collection_name,
             prefer_grpc=False,  # Use HTTP for compatibility
+            force_recreate=recreate,
         )
         chunks_processed = len(first_batch)
         logger.info(
@@ -333,8 +337,10 @@ class QdrantVectorStore(VectorStoreInterface):
                     f"Qdrant vector store ready for collection '{self.collection_name}'"
                 )
             except Exception as e:
-                logger.warning(
-                    f"Could not initialize vector store for '{self.collection_name}': {e}"
+                logger.error(
+                    f"Could not initialize vector store for '{self.collection_name}': {e}. "
+                    "If the embedding model changed, rebuild the collection with "
+                    "'greengovrag-cli rag index --vector-store qdrant --mode full'."
                 )
                 self.store = None
         else:
@@ -387,13 +393,14 @@ class QdrantVectorStore(VectorStoreInterface):
         # Type ignore for Qdrant's complex union type - runtime works correctly
         filter_obj: Filter | None = Filter(must=conditions) if conditions else None  # type: ignore[arg-type]
 
-        # Delete using filter
-        result = self.client.delete(
+        # Qdrant doesn't report how many points a delete removed
+        deleted_count = self.client.count(
+            collection_name=self.collection_name, count_filter=filter_obj
+        ).count
+        self.client.delete(
             collection_name=self.collection_name,
             points_selector=filter_obj,
         )
-
-        deleted_count = getattr(result, "deleted", 0) if result else 0
         logger.info(
             f"Deleted {deleted_count} documents from Qdrant matching filters: {metadata_filters}"
         )

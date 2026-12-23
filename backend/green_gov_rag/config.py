@@ -11,7 +11,12 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from green_gov_rag.types import CloudProvider, LLMProvider, VectorStoreType
+from green_gov_rag.types import (
+    CloudProvider,
+    EmbeddingProvider,
+    LLMProvider,
+    VectorStoreType,
+)
 
 # Determine the .env file path (look in backend/ directory)
 ENV_FILE = Path(__file__).parent.parent / ".env"
@@ -139,8 +144,20 @@ class Settings(BaseSettings):
         description="LLM model to use for generation",
     )
     embedding_model: str = Field(
-        default="sentence-transformers/all-MiniLM-L6-v2",
+        default="text-embedding-3-large",
         description="Embedding model for vector generation",
+    )
+    embedding_provider: EmbeddingProvider = Field(
+        default=EmbeddingProvider.AZURE_OPENAI,
+        description="Embedding provider (huggingface, azure_openai, openai, bedrock)",
+    )
+    embedding_dimensions: int = Field(
+        default=3072,
+        description="Embedding vector dimensions (384 for MiniLM, 3072 for text-embedding-3-large)",
+    )
+    azure_openai_embedding_deployment: str | None = Field(
+        default=None,
+        description="Azure OpenAI embedding deployment name (defaults to embedding_model)",
     )
 
     # =========================================================================
@@ -172,7 +189,7 @@ class Settings(BaseSettings):
     # =========================================================================
     vector_store_type: VectorStoreType = Field(
         default=VectorStoreType.QDRANT,
-        description="Vector store type (faiss for local dev, qdrant for production)",
+        description="Vector store type (faiss for local dev, qdrant or pgvector for production)",
     )
     vector_store_path: str = Field(
         default="./data/vector_store",
@@ -261,66 +278,6 @@ class Settings(BaseSettings):
     enable_semantic_cache: bool = Field(
         default=True,
         description="Enable semantic similarity caching for similar queries (production-ready, threshold: 0.95)",
-    )
-
-    # =========================================================================
-    # Notification Settings
-    # =========================================================================
-    enable_notifications: bool = Field(
-        default=False,
-        description="Enable email notifications for monitoring alerts",
-    )
-    smtp_host: str = Field(
-        default="localhost",
-        description="SMTP server host",
-    )
-    smtp_port: int = Field(
-        default=587,
-        description="SMTP server port",
-    )
-    smtp_username: str | None = Field(
-        default=None,
-        description="SMTP username for authentication",
-    )
-    smtp_password: str | None = Field(
-        default=None,
-        description="SMTP password for authentication",
-    )
-    smtp_use_tls: bool = Field(
-        default=True,
-        description="Use TLS for SMTP connection",
-    )
-    notification_from_email: str = Field(
-        default="noreply@green-gov-rag.local",
-        description="From email address for notifications",
-    )
-    notification_from_name: str = Field(
-        default="Green Gov RAG Monitoring",
-        description="From name for notifications",
-    )
-    notification_recipients: list[str] = Field(
-        default_factory=list,
-        description="List of email addresses to receive notifications",
-    )
-    notify_on_update: bool = Field(
-        default=True,
-        description="Send notification when documents are updated",
-    )
-    notify_on_discovery: bool = Field(
-        default=True,
-        description="Send notification when new documents are discovered",
-    )
-    notify_on_failure: bool = Field(
-        default=True,
-        description="Send notification when monitoring fails",
-    )
-    notify_on_citation_warning: bool = Field(
-        default=False,
-        description="Send notification for citation verification warnings",
-    )
-    notification_throttle_seconds: int = Field(
-        default=3600,
-        description="Minimum seconds between notifications for same event (throttling)",
     )
 
     # =========================================================================

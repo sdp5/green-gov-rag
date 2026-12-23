@@ -6,8 +6,9 @@ the application, replacing hardcoded strings and static dictionaries.
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 # ============================================================================
 # Australian Geographic Types
@@ -578,6 +579,7 @@ DEFAULT_HTTP_HEADERS = {
 DEFAULT_DOWNLOAD_TIMEOUT = 30  # seconds
 DEFAULT_DOWNLOAD_RETRIES = 3
 DEFAULT_DOWNLOAD_BACKOFF = 2  # exponential backoff multiplier
+NEEDS_ATTENTION_THRESHOLD = 3  # consecutive same-reason failures before flagging
 DEFAULT_HASH_CHUNK_SIZE = 8192  # bytes for file hashing
 FAILED_DOWNLOADS_FILENAME = "failed_downloads.txt"
 DOWNLOAD_ERRORS_LOG_FILENAME = "download_errors.log"
@@ -599,6 +601,20 @@ class LLMProvider(str, Enum):
 
 
 # ============================================================================
+# Embedding Provider Types
+# ============================================================================
+
+
+class EmbeddingProvider(str, Enum):
+    """Supported embedding providers."""
+
+    HUGGINGFACE = "huggingface"  # Local sentence-transformers models
+    AZURE_OPENAI = "azure_openai"  # Azure OpenAI (text-embedding-3-large, etc.)
+    OPENAI = "openai"  # OpenAI API (text-embedding-3-large, etc.)
+    BEDROCK = "bedrock"  # AWS Bedrock (via OpenAI-compatible API)
+
+
+# ============================================================================
 # Vector Store Types
 # ============================================================================
 
@@ -608,6 +624,7 @@ class VectorStoreType(str, Enum):
 
     FAISS = "faiss"  # Local FAISS index (development)
     QDRANT = "qdrant"  # Qdrant vector database (production)
+    PGVECTOR = "pgvector"  # The application's PostgreSQL database
 
 
 # ============================================================================
@@ -633,7 +650,70 @@ class PDFParserStrategy(str, Enum):
 
     HI_RES = "hi_res"  # High resolution (slower, more accurate)
     FAST = "fast"  # Fast processing (lower accuracy)
-    AUTO = "auto"  # Automatic selection
+    AUTO = "auto"  # Automatic selection (let classifier decide)
+    ADI = "adi"  # Azure Document Intelligence (not yet implemented)
+
+
+@dataclass
+class PDFClassificationResult:
+    """Result of PDF complexity classification."""
+
+    strategy: PDFParserStrategy
+    extract_images: bool = False
+    confidence: float = 1.0
+    signals: dict[str, float] = field(default_factory=dict)
+    # "classifier" | "config" | "cli"
+    override_source: str = "classifier"
+
+
+@dataclass
+class DownloadResult:
+    """Structured result from download_file(), replacing bare bool.
+
+    failure_reason uses controlled vocabulary for admin dashboard grouping:
+    cloudflare, http_403, http_404, http_503, timeout,
+    connection_error, ssl_error, unknown.
+    """
+
+    success: bool
+    url: str = ""
+    failure_reason: str = ""
+    status_code: int | None = None
+    attempts_this_run: int = 0
+    error_detail: str = ""
+    etag: str | None = None
+    last_modified: str | None = None
+
+
+@dataclass
+class IngestResult:
+    """Structured result from ETLStorageAdapter.download_and_store().
+
+    Returned for every URL processed — success, skip, or failure.
+    The orchestrator uses this to decide which DB records to write.
+
+    change_type values:
+        new         — freshly downloaded and stored
+        updated     — remote content changed, re-downloaded
+        unchanged   — file exists and remote hasn't changed (skipped)
+        skipped_failure — skipped due to repeated prior failures
+    """
+
+    success: bool
+    doc_id: str = ""
+    url: str = ""
+    filename: str = ""
+    content_hash: str = ""
+    file_size_bytes: int = 0
+    storage_path: str = ""
+    local_path: str | None = None
+    change_type: str = ""
+    failure_reason: str = ""
+    error_detail: str = ""
+    attempts_this_run: int = 0
+    remote_etag: str | None = None
+    remote_last_modified: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
 
 
 class ChunkType(str, Enum):

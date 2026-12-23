@@ -48,10 +48,11 @@ services:
     environment:
       QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/"]
+      test: ["CMD", "wget", "--quiet", "--tries=1", "--spider", "http://localhost:6333/readyz"]
       interval: 10s
       timeout: 5s
       retries: 5
+      start_period: 10s
 
   backend:
     build:
@@ -61,13 +62,13 @@ services:
     restart: unless-stopped
     ports:
       - "8000:8000"
-    # NOTE: BGE-large embeddings require ~3GB RAM (1.5GB model + 500MB app + 1GB headroom)
+    # NOTE: 3GB leaves room for local BGE-large embeddings (~1.5GB), if enabled
     # Docker Desktop: Ensure you have at least 4GB allocated in settings
     # Linux: No limit by default, ensure host has sufficient memory
     deploy:
       resources:
         limits:
-          memory: 3G  # Safe limit for BGE-large + app stack
+          memory: 3G  # Enough for local embeddings + app stack
         reservations:
           memory: 2G  # Minimum guaranteed
     environment:
@@ -82,6 +83,10 @@ services:
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT}
       AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-5-mini}
       AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-12-01-preview}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-azure_openai}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-large}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-3072}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${AZURE_OPENAI_EMBEDDING_DEPLOYMENT:-${EMBEDDING_MODEL:-text-embedding-3-large}}
       # Cache Settings
       ENABLE_CACHE: ${ENABLE_CACHE:-true}
       ENABLE_REDIS_CACHE: ${ENABLE_REDIS_CACHE:-true}
@@ -133,6 +138,10 @@ services:
       AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT}
       AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-5-mini}
       AZURE_OPENAI_API_VERSION: ${AZURE_OPENAI_API_VERSION:-2024-12-01-preview}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-azure_openai}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-large}
+      EMBEDDING_DIMENSIONS: ${EMBEDDING_DIMENSIONS:-3072}
+      AZURE_OPENAI_EMBEDDING_DEPLOYMENT: ${AZURE_OPENAI_EMBEDDING_DEPLOYMENT:-${EMBEDDING_MODEL:-text-embedding-3-large}}
       # Services connection
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-greengovrag}
       REDIS_URL: redis://redis:6379

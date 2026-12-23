@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from green_gov_rag.cloud.storage import StorageClient
+from green_gov_rag.cloud.storage import StorageBackend, create_storage_backend
 from green_gov_rag.config import settings
 
 
@@ -54,15 +54,15 @@ class CloudConfig:
             raise ValueError(msg)
 
 
-def get_storage_client() -> StorageClient:
-    """Get a configured storage client based on environment.
+def get_storage_backend() -> StorageBackend:
+    """Get a configured storage backend based on environment.
 
     Returns
     -------
-        StorageClient instance configured for the current environment.
+        StorageBackend instance configured for the current environment.
 
     """
     config = CloudConfig.from_env()
     config.validate()
 
-    return StorageClient(provider=config.provider)
+    return create_storage_backend(provider=config.provider)

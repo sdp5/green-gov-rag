@@ -74,6 +74,14 @@ def migrate(
         typer.echo("❌ Source and target stores are the same. Nothing to do.")
         raise typer.Exit(1)
 
+    if "pgvector" in (source_type, target_type):
+        typer.echo(
+            "❌ pgvector is filled from the database, not migrated. Run:\n"
+            "   greengovrag-cli db load-chunks\n"
+            "   greengovrag-cli rag index --vector-store pgvector --mode full"
+        )
+        raise typer.Exit(1)
+
     # Validate configurations
     typer.echo("📋 Validating configurations...")
     source_validation = VectorStoreFactory.validate_config(source_type)

@@ -198,7 +198,7 @@ ANTHROPIC_API_KEY=sk-ant-...
 #### `VECTOR_STORE_TYPE`
 - **Type**: `str`
 - **Default**: `faiss`
-- **Options**: `faiss`, `qdrant`
+- **Options**: `faiss`, `qdrant`, `pgvector`
 - **Description**: Vector store backend
 
 ```bash

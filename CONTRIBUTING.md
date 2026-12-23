@@ -99,8 +99,8 @@ Instances of unacceptable behavior may be reported to contact@sundeep.id.au. All
 
 We use a **Git Flow** inspired workflow:
 
-- **`main`**: Production-ready code, deployed to live environment
-- **`dev`**: Integration branch for features, the default branch for PRs
+- **`main`**: Default branch — production-ready code, deployed to live environment
+- **`dev`**: Integration branch for features, the target branch for PRs
 - **`feature/*`**: Feature branches (e.g., `feature/add-vic-planning-schemes`)
 - **`bugfix/*`**: Bug fix branches (e.g., `bugfix/fix-qdrant-timeout`)
 - **`hotfix/*`**: Urgent production fixes (merge to `main` and `dev`)
@@ -674,7 +674,7 @@ sources:
 
 **Option B: Auto-Discovery with Scrapers**
 ```python
-class EPAMonitor(MonitorableSource):
+class EPASource(DocumentSource):
     """Automatically discover new EPA documents."""
     
     def discover_documents(self) -> List[DocumentMetadata]:

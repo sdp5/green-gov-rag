@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from green_gov_rag.cloud.storage import LocalBackend, StorageClient
+from green_gov_rag.cloud.storage import LocalBackend, create_storage_backend
 
 
 class TestLocalBackend:
@@ -114,8 +114,8 @@ class TestLocalBackend:
         assert not backend.file_exists("test-container", "nonexistent.txt")
 
 
-class TestStorageClient:
-    """Test StorageClient with different providers."""
+class TestCreateStorageBackend:
+    """Test create_storage_backend factory with different providers."""
 
     @pytest.fixture()
     def temp_storage_path(self, tmp_path: Path) -> Path:
@@ -137,46 +137,46 @@ class TestStorageClient:
     def test_auto_detect_provider(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Test automatic provider detection from environment."""
         monkeypatch.setenv("CLOUD_PROVIDER", "local")
-        client = StorageClient()
-        assert client.provider == "local"
+        backend = create_storage_backend()
+        assert isinstance(backend, LocalBackend)
 
     def test_explicit_provider(self, temp_storage_path: Path) -> None:
         """Test explicitly specifying provider."""
-        client = StorageClient(provider="local")
-        assert client.provider == "local"
+        backend = create_storage_backend(provider="local")
+        assert isinstance(backend, LocalBackend)
 
     def test_invalid_provider(self) -> None:
         """Test error on invalid provider."""
         with pytest.raises(ValueError, match="Unsupported cloud provider"):
-            StorageClient(provider="invalid")
+            create_storage_backend(provider="invalid")
 
     def test_storage_operations(self, tmp_path: Path) -> None:
-        """Test basic storage operations through client."""
-        client = StorageClient(provider="local")
+        """Test basic storage operations through factory-created backend."""
+        backend = create_storage_backend(provider="local")
 
         # Create test file
         test_file = tmp_path / "client_test.txt"
-        test_content = "Testing StorageClient"
+        test_content = "Testing create_storage_backend"
         test_file.write_text(test_content)
 
         # Upload
-        client.upload_file(test_file, "test-container", "client_test.txt")
+        backend.upload_file(test_file, "test-container", "client_test.txt")
 
         # Check existence
-        assert client.file_exists("test-container", "client_test.txt")
+        assert backend.file_exists("test-container", "client_test.txt")
 
         # List files
-        files = client.list_files("test-container")
+        files = backend.list_files("test-container")
         assert "client_test.txt" in files
 
         # Download
         download_path = tmp_path / "downloaded_client.txt"
-        client.download_file("test-container", "client_test.txt", download_path)
+        backend.download_file("test-container", "client_test.txt", download_path)
         assert download_path.read_text() == test_content
 
         # Delete
-        client.delete_file("test-container", "client_test.txt")
-        assert not client.file_exists("test-container", "client_test.txt")
+        backend.delete_file("test-container", "client_test.txt")
+        assert not backend.file_exists("test-container", "client_test.txt")
 
 
 class TestCloudConfig:
@@ -254,7 +254,7 @@ class TestCloudIntegration:
     @pytest.mark.skipif(os.getenv("TEST_AWS") != "true", reason="AWS tests not enabled")
     def test_aws_operations(self, tmp_path: Path) -> None:
         """Test AWS S3 operations."""
-        client = StorageClient(provider="aws")
+        backend = create_storage_backend(provider="aws")
         container = os.getenv("AWS_TEST_BUCKET", "test-greengovrag")
 
         # Create test file
@@ -262,18 +262,18 @@ class TestCloudIntegration:
         test_file.write_text("AWS integration test")
 
         # Upload
-        client.upload_file(test_file, container, "integration/aws_test.txt")
+        backend.upload_file(test_file, container, "integration/aws_test.txt")
 
         # Verify
-        assert client.file_exists(container, "integration/aws_test.txt")
+        assert backend.file_exists(container, "integration/aws_test.txt")
 
         # Download
         download_path = tmp_path / "aws_downloaded.txt"
-        client.download_file(container, "integration/aws_test.txt", download_path)
+        backend.download_file(container, "integration/aws_test.txt", download_path)
         assert download_path.read_text() == "AWS integration test"
 
         # Cleanup
-        client.delete_file(container, "integration/aws_test.txt")
+        backend.delete_file(container, "integration/aws_test.txt")
 
     @pytest.mark.skipif(
         os.getenv("TEST_AZURE") != "true",
@@ -281,7 +281,7 @@ class TestCloudIntegration:
     )
     def test_azure_operations(self, tmp_path: Path) -> None:
         """Test Azure Blob Storage operations."""
-        client = StorageClient(provider="azure")
+        backend = create_storage_backend(provider="azure")
         container = os.getenv("AZURE_TEST_CONTAINER", "test-greengovrag")
 
         # Create test file
@@ -289,15 +289,15 @@ class TestCloudIntegration:
         test_file.write_text("Azure integration test")
 
         # Upload
-        client.upload_file(test_file, container, "integration/azure_test.txt")
+        backend.upload_file(test_file, container, "integration/azure_test.txt")
 
         # Verify
-        assert client.file_exists(container, "integration/azure_test.txt")
+        assert backend.file_exists(container, "integration/azure_test.txt")
 
         # Download
         download_path = tmp_path / "azure_downloaded.txt"
-        client.download_file(container, "integration/azure_test.txt", download_path)
+        backend.download_file(container, "integration/azure_test.txt", download_path)
         assert download_path.read_text() == "Azure integration test"
 
         # Cleanup
-        client.delete_file(container, "integration/azure_test.txt")
+        backend.delete_file(container, "integration/azure_test.txt")

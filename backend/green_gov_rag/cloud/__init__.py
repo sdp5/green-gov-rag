@@ -5,6 +5,6 @@ Provides cloud-agnostic interfaces for storage, secrets, and other cloud service
 
 from __future__ import annotations
 
-from green_gov_rag.cloud.storage import StorageClient
+from green_gov_rag.cloud.storage import StorageBackend, create_storage_backend
 
-__all__ = ["StorageClient"]
+__all__ = ["StorageBackend", "create_storage_backend"]

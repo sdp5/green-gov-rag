@@ -2,7 +2,7 @@ name: Backend CI
 
 on:
   push:
-    branches: [ dev ]
+    branches: [ main, dev ]
     paths:
       - 'backend/**'
       - '.github/workflows/ci-backend.yml'
@@ -16,9 +16,17 @@ jobs:
   test:
     runs-on: ubuntu-latest
 
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
+      # Fake credentials: settings and the embeddings client refuse to load
+      # without them, but nothing in CI calls these services
+      OPENAI_API_KEY: "sk-test-mock-key-for-ci"
+      AZURE_OPENAI_API_KEY: "test-mock-key-for-ci"
+      AZURE_OPENAI_ENDPOINT: "https://mock.openai.azure.com"
+
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: greengovrag_test
@@ -67,12 +75,14 @@ jobs:
         run: make mypy
         continue-on-error: true
 
+      - name: Check migrations match the models
+        working-directory: ./backend
+        run: alembic upgrade head && alembic check
+
       - name: Run tests
         working-directory: ./backend
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/greengovrag_test
-          # Mock OpenAI calls in tests (no API key needed)
-          OPENAI_API_KEY: "sk-test-mock-key-for-ci"
+          TEST_POSTGRES_URL: postgresql://postgres:postgres@localhost:5432/postgres
           MOCK_LLM: "true"
           # Use in-memory FAISS for tests (no persistent storage needed)
           VECTOR_STORE_TYPE: faiss

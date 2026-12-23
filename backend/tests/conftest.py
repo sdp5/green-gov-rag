@@ -338,14 +338,17 @@ def disable_external_requests(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def clean_import_cache():
-    """Clean import cache between tests to ensure isolation."""
+    """Unload our own modules first imported during a test, to isolate tests.
+
+    Libraries stay loaded: reloading part of one leaves two copies of its
+    classes, which made the PDF parser silently return no text.
+    """
     import sys
 
     before = set(sys.modules.keys())
     yield
-    # Don't remove pytest or core modules
     after = set(sys.modules.keys())
     to_remove = after - before
     for module in to_remove:
-        if not module.startswith(("_pytest", "pytest", "py.")):
+        if module.split(".")[0] == "green_gov_rag":
             sys.modules.pop(module, None)

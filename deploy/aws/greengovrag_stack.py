@@ -81,7 +81,8 @@ class GreenGovRAGStack(Stack):
         azure_openai_deployment = self.node.try_get_context("azure_openai_deployment") or llm_model
         azure_openai_api_version = self.node.try_get_context("azure_openai_api_version") or "2024-12-01-preview"
         bedrock_model_id = self.node.try_get_context("bedrock_model_id") or "amazon.nova-pro-v1:0"
-        embedding_model = self.node.try_get_context("embedding_model") or "BAAI/bge-large-en-v1.5"
+        embedding_provider = self.node.try_get_context("embedding_provider") or "azure_openai"
+        embedding_model = self.node.try_get_context("embedding_model") or "text-embedding-3-large"
         vector_store_type = self.node.try_get_context("vector_store_type") or "qdrant"
         enable_cache = self.node.try_get_context("enable_cache") or "true"
         enable_redis_cache = self.node.try_get_context("enable_redis_cache") or "false"
@@ -501,6 +502,7 @@ class GreenGovRAGStack(Stack):
                 "QDRANT_URL": f"http://{qdrant_instance.instance_private_ip}:6333",
                 "QDRANT_API_KEY": qdrant_api_key,
                 "VECTOR_STORE_TYPE": vector_store_type,
+                "EMBEDDING_PROVIDER": embedding_provider,
                 "EMBEDDING_MODEL": embedding_model,
                 "STORAGE_CONTAINER": docs_bucket.bucket_name,
                 "DYNAMODB_CACHE_TABLE": cache_table.table_name,

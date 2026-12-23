@@ -31,7 +31,7 @@ This directory contains Azure Bicep templates for deploying GreenGovRAG to Azure
 ## Resources Deployed
 
 - **Azure Container Apps** - FastAPI backend (1 vCPU, 3GB)
-- **Container App Jobs** - ETL pipeline + monitoring jobs
+- **Container App Jobs** - ETL pipeline job
 - **Storage Account** - Blob storage (documents) + Table Storage (cache)
 - **PostgreSQL Flexible Server** - B1s with pgvector extension
 - **Spot VM (Ubuntu)** - Qdrant vector database (60-90% cost savings)

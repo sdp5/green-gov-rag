@@ -16,7 +16,6 @@ from green_gov_rag.models import (
     DocumentFile,
     DocumentSource,
     DocumentVersion,
-    MonitoringLog,
     QueryHistory,
 )
 

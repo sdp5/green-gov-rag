@@ -22,6 +22,7 @@ default_args = {
     'depends_on_past': False,
     'retries': 2,
     'retry_delay': timedelta(minutes=5),
+    'cwd': '/app',  # Local storage paths are relative, so every task must share this
 }
 
 with DAG(
@@ -43,16 +44,16 @@ with DAG(
     # Task 2: Parse documents (PDF/HTML to text)
     parse_task = BashOperator(
         task_id='parse_documents',
-        bash_command='greengovrag-cli etl parse --input /app/data/raw --output /app/data/processed',
+        trigger_rule='all_done',
+        bash_command='greengovrag-cli etl parse',
     )
 
     # Task 3: Chunk documents
     chunk_task = BashOperator(
         task_id='chunk_documents',
+        trigger_rule='all_done',
         bash_command=(
             'greengovrag-cli etl chunk '
-            '--input /app/data/processed '
-            '--output /app/data/chunks '
             '--chunk-size 1000 '
             '--chunk-overlap 100'
         ),
@@ -61,15 +62,16 @@ with DAG(
     # Task 4: Load chunks to database
     load_db_task = BashOperator(
         task_id='load_chunks_to_db',
-        bash_command='greengovrag-cli db load-chunks --chunks-dir /app/data/chunks --batch-size 100',
+        trigger_rule='all_done',
+        bash_command='greengovrag-cli db load-chunks',
     )
 
     # Task 5: Build vector store index
     index_task = BashOperator(
         task_id='build_vector_index',
+        trigger_rule='all_done',
         bash_command=(
             'greengovrag-cli rag index '
-            '--chunks /app/data/chunks '
             '--vector-store qdrant '
             '--collection greengovrag'
         ),
@@ -94,3 +96,6 @@ with DAG(
         >> index_task
         >> test_query_task
     )
+    # Stages run even if an earlier one failed for some documents. This makes the
+    # DAG run fail in that case, instead of taking its status from the last task.
+    [ingest_task, parse_task, chunk_task, load_db_task] >> test_query_task

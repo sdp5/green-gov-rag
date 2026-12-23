@@ -20,8 +20,8 @@
 // Recommended usage: 8 hrs/day for cost optimization
 //
 // Delta Indexing:
-// - Monitoring workflow uploads changed_files.json to blob storage
-// - ETL job reads it and runs: rag index --changed-files --mode delta
+// - Ingest detects changed documents, and the load step lists their IDs
+// - rag index reads that list and updates only those documents
 // - Only re-indexes changed documents (5-20 min vs 60 min full reindex)
 
 @description('Project name used for resource naming')
@@ -58,8 +58,11 @@ param llmProvider string = 'azure'
 @description('LLM Model name')
 param llmModel string = 'gpt-5-mini'
 
-@description('Embedding Model')
-param embeddingModel string = 'BAAI/bge-large-en-v1.5'
+@description('Embedding provider (must be able to serve embeddingModel)')
+param embeddingProvider string = 'azure_openai'
+
+@description('Embedding model. With Azure OpenAI, also the deployment name')
+param embeddingModel string = 'text-embedding-3-large'
 
 @description('API Access Key for authentication')
 @secure()
@@ -468,10 +471,6 @@ resource apiContainerApp 'Microsoft.App/containerApps@2023-05-01' = {
               value: 'qdrant'
             }
             {
-              name: 'EMBEDDING_MODEL'
-              value: 'BAAI/bge-large-en-v1.5'
-            }
-            {
               name: 'CLOUD_PROVIDER'
               value: 'azure'
             }
@@ -522,6 +521,10 @@ resource apiContainerApp 'Microsoft.App/containerApps@2023-05-01' = {
               value: 'https://greengovrag.sundeep.id.au,https://greengovrag.au'
             }
             // Embedding Model
+            {
+              name: 'EMBEDDING_PROVIDER'
+              value: embeddingProvider
+            }
             {
               name: 'EMBEDDING_MODEL'
               value: embeddingModel
@@ -624,7 +627,7 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
           command: [
             '/bin/sh'
             '-c'
-            'greengovrag-cli etl ingest --config /app/configs/documents_config.yml && greengovrag-cli etl parse --input data/raw --output data/processed && greengovrag-cli etl chunk --input data/processed --output data/chunks --chunk-size 500 --chunk-overlap 100 --mode delta --fast --raw-dir data/raw && greengovrag-cli rag index --chunks data/chunks --vector-store qdrant --collection greengovrag --model $EMBEDDING_MODEL'
+            's=0; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; greengovrag-cli etl parse --fast || s=1; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 --mode delta || s=1; greengovrag-cli db load-chunks || s=1; greengovrag-cli rag index --vector-store qdrant --collection greengovrag || s=1; exit $s'
           ]
           env: [
             {
@@ -642,10 +645,6 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
             {
               name: 'VECTOR_STORE_TYPE'
               value: 'qdrant'
-            }
-            {
-              name: 'EMBEDDING_MODEL'
-              value: 'BAAI/bge-large-en-v1.5'
             }
             {
               name: 'CLOUD_PROVIDER'
@@ -688,67 +687,12 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
               value: azureOpenaiApiVersion
             }
             {
+              name: 'EMBEDDING_PROVIDER'
+              value: embeddingProvider
+            }
+            {
               name: 'EMBEDDING_MODEL'
               value: embeddingModel
-            }
-          ]
-        }
-      ]
-    }
-  }
-}
-
-// Monitoring Job - Check for document changes
-resource monitoringJob 'Microsoft.App/jobs@2023-05-01' = {
-  name: '${resourcePrefix}-monitoring-job'
-  location: location
-  properties: {
-    environmentId: containerAppEnv.id
-    configuration: {
-      triggerType: 'Manual'
-      replicaTimeout: 1800  // 30 minutes for monitoring
-      replicaRetryLimit: 1
-      secrets: [
-        {
-          name: 'storage-connection-string'
-          value: 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=core.windows.net'
-        }
-      ]
-    }
-    template: {
-      containers: [
-        {
-          name: 'backend'
-          image: 'mcr.microsoft.com/azuredocs/containerapps-helloworld:latest'  // Placeholder - updated via GitHub Actions
-          resources: {
-            cpu: json('0.5')  // 0.5 vCPU for lightweight monitoring
-            memory: '1Gi'
-          }
-          command: [
-            'python'
-            '-m'
-            'green_gov_rag.cli'
-            'etl'
-            'monitor'
-            '--format'
-            'json'
-          ]
-          env: [
-            {
-              name: 'CLOUD_PROVIDER'
-              value: 'azure'
-            }
-            {
-              name: 'CLOUD_REGION'
-              value: location
-            }
-            {
-              name: 'STORAGE_CONTAINER'
-              value: 'documents'
-            }
-            {
-              name: 'AZURE_STORAGE_CONNECTION_STRING'
-              secretRef: 'storage-connection-string'
             }
           ]
         }
@@ -773,4 +717,3 @@ output qdrantVMName string = qdrantVM.name
 output logAnalyticsWorkspaceId string = logAnalytics.id
 output containerAppEnvironmentId string = containerAppEnv.id
 output etlJobName string = etlJob.name
-output monitoringJobName string = monitoringJob.name

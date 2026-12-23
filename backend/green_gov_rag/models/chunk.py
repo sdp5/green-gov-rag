@@ -7,9 +7,20 @@ from typing import Optional
 
 from sqlmodel import JSON, Column, Field, SQLModel
 
+try:
+    from pgvector.sqlalchemy import HALFVEC as _HalfVec
+
+    _PGVECTOR_AVAILABLE = True
+except ImportError:
+    _HalfVec = None
+    _PGVECTOR_AVAILABLE = False
+
+# Changing this needs a migration. It matches text-embedding-3-large.
+EMBEDDING_DIMENSIONS = 3072
+
 
 class Chunk(SQLModel, table=True):
-    """Text chunk metadata (embeddings stored in FAISS/Qdrant).
+    """Text chunk metadata, with its embedding when pgvector is the vector store.
 
     Each chunk references both:
     - source_id: The logical document source (config entry)
@@ -84,6 +95,18 @@ class Chunk(SQLModel, table=True):
     embedding_model: Optional[str] = Field(
         default=None,
         description="Embedding model used",
+    )
+    # Dense vector stored in PostgreSQL via pgvector.
+    # When pgvector is not installed, falls back to a plain JSON column so the
+    # model still works (e.g. SQLite in unit tests).
+    # Only set for chunks indexed with the pgvector store.
+    embedding: Optional[list[float]] = Field(
+        default=None,
+        sa_column=Column(
+            _HalfVec(EMBEDDING_DIMENSIONS) if _PGVECTOR_AVAILABLE else JSON,
+            nullable=True,
+        ),
+        description="Dense embedding vector, at half precision",
     )
 
     # Additional metadata

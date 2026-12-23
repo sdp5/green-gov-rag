@@ -140,7 +140,7 @@ class LocalGovernmentSource(DocumentSource):
         """Get LGA codes for this document.
 
         Returns:
-            List of LGA codes (e.g., [40070, 40280])
+            List of LGA codes (e.g., [40070, 45890])
         """
         spatial = self.config.get("spatial_metadata", {})
         return spatial.get("lga_codes", [])

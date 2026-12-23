@@ -235,7 +235,7 @@ spatial_metadata:
   state: NSW  # NSW, VIC, QLD, SA, WA, TAS, NT, ACT (or null for federal)
 
   # LGA Filtering
-  lga_codes: [40070, 40071]  # ABS LGA codes
+  lga_codes: [40070, 40120]  # ABS LGA codes
   lga_names: ["City of Adelaide", "Adelaide Hills"]
   applies_to_all_lgas: false
   applies_to_point: false

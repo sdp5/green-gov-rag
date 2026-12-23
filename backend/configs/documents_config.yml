@@ -1619,7 +1619,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40340]
+      lga_codes: [45290]
       lga_names: [Norwood Payneham and St Peters]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1641,7 +1641,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40370]
+      lga_codes: [47980]
       lga_names: [Unley]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1660,7 +1660,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40080]
+      lga_codes: [40700]
       lga_names: [Burnside]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1679,7 +1679,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40430]
+      lga_codes: [48410]
       lga_names: [West Torrens]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1698,7 +1698,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40210]
+      lga_codes: [44060]
       lga_names: [Marion]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1719,7 +1719,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40270]
+      lga_codes: [45340]
       lga_names: [Onkaparinga]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1739,7 +1739,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40300]
+      lga_codes: [47140]
       lga_names: [Salisbury]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1759,7 +1759,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40160]
+      lga_codes: [42600]
       lga_names: [Holdfast Bay]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1776,7 +1776,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40360]
+      lga_codes: [47700]
       lga_names: [Tea Tree Gully]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1796,7 +1796,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40260]
+      lga_codes: [45680]
       lga_names: [Playford]
       applies_to_all_lgas: false
       applies_to_point: false
@@ -1814,7 +1814,7 @@ documents:
     spatial_metadata:
       spatial_scope: local
       state: SA
-      lga_codes: [40430]
+      lga_codes: [48410]
       lga_names: [West Torrens]
       applies_to_all_lgas: false
       applies_to_point: true

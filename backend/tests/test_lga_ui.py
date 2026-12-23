@@ -53,7 +53,7 @@ DOCS = [
             "source": "port_ade_sustain",
             "topic": "sustainable_development",
             "region": "Port Adelaide Enfield",
-            "lga_code": "40280",
+            "lga_code": "45890",
             "lga_geometry": {
                 "type": "Polygon",
                 "coordinates": [
@@ -75,7 +75,7 @@ DOCS = [
             "source": "salisbury_environment",
             "topic": "environment",
             "region": "City of Salisbury",
-            "lga_code": "40300",
+            "lga_code": "47140",
             "lga_geometry": {
                 "type": "Polygon",
                 "coordinates": [
@@ -478,7 +478,7 @@ def test_lga_code_based_filtering():
 
 def test_multiple_lga_code_filtering():
     """Test filtering by multiple LGA codes."""
-    target_lga_codes = ["40070", "40300"]  # Adelaide and Salisbury
+    target_lga_codes = ["40070", "47140"]  # Adelaide and Salisbury
 
     filtered = [
         doc

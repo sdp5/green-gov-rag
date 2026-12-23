@@ -161,7 +161,7 @@ locations = ner.extract_locations(
 
 # Result:
 # {
-#   "lgas": [{"name": "Port Adelaide Enfield", "code": "40280"}],
+#   "lgas": [{"name": "Port Adelaide Enfield", "code": "45890"}],
 #   "states": ["SA"],
 #   "raw_locations": ["Port Adelaide Enfield"]
 # }
@@ -950,7 +950,7 @@ hnsw_config = {
 ```python
 # Extract multiple LGAs
 locations = ner.extract_locations(query)
-lga_codes = ["40070", "40280"]  # City of Adelaide + Port Adelaide Enfield
+lga_codes = ["40070", "45890"]  # City of Adelaide + Port Adelaide Enfield
 
 # Search with multiple LGAs
 spatial_query = SpatialQuery(

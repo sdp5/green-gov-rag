@@ -108,7 +108,7 @@ def example_3_hybrid_search_integration():
                 "title": "Port Adelaide Enfield Industrial Guidelines",
                 "spatial_scope": "local",
                 "state": "SA",
-                "lga_codes": ["40280"],
+                "lga_codes": ["45890"],
                 "lga_names": ["Port Adelaide Enfield"],
                 "jurisdiction": "local",
             },
@@ -163,7 +163,7 @@ def example_4_add_custom_lga():
     # Add custom LGA (e.g., a new council)
     ner.add_lga_mapping(
         name="campbelltown",
-        lga_code="40750",
+        lga_code="40910",
         state="SA",
         official_name="City of Campbelltown",
     )

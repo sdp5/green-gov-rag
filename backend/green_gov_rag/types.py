@@ -119,18 +119,18 @@ class KnownLGA:
     ADELAIDE = LGAInfo("City of Adelaide", "40070", AustralianState.SA)
     NORWOOD_PAYNEHAM_ST_PETERS = LGAInfo(
         "Norwood Payneham and St Peters",
-        "40340",
+        "45290",
         AustralianState.SA,
     )
-    UNLEY = LGAInfo("Unley", "40370", AustralianState.SA)
-    BURNSIDE = LGAInfo("Burnside", "40080", AustralianState.SA)
-    WEST_TORRENS = LGAInfo("West Torrens", "40430", AustralianState.SA)
-    MARION = LGAInfo("Marion", "40210", AustralianState.SA)
-    ONKAPARINGA = LGAInfo("Onkaparinga", "40270", AustralianState.SA)
-    SALISBURY = LGAInfo("Salisbury", "40300", AustralianState.SA)
-    HOLDFAST_BAY = LGAInfo("Holdfast Bay", "40160", AustralianState.SA)
-    TEA_TREE_GULLY = LGAInfo("Tea Tree Gully", "40360", AustralianState.SA)
-    PLAYFORD = LGAInfo("Playford", "40260", AustralianState.SA)
+    UNLEY = LGAInfo("Unley", "47980", AustralianState.SA)
+    BURNSIDE = LGAInfo("Burnside", "40700", AustralianState.SA)
+    WEST_TORRENS = LGAInfo("West Torrens", "48410", AustralianState.SA)
+    MARION = LGAInfo("Marion", "44060", AustralianState.SA)
+    ONKAPARINGA = LGAInfo("Onkaparinga", "45340", AustralianState.SA)
+    SALISBURY = LGAInfo("Salisbury", "47140", AustralianState.SA)
+    HOLDFAST_BAY = LGAInfo("Holdfast Bay", "42600", AustralianState.SA)
+    TEA_TREE_GULLY = LGAInfo("Tea Tree Gully", "47700", AustralianState.SA)
+    PLAYFORD = LGAInfo("Playford", "45680", AustralianState.SA)
 
     @classmethod
     def get_all(cls) -> dict[str, LGAInfo]:

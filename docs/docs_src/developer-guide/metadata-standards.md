@@ -86,7 +86,7 @@ esg_metadata:
 spatial_metadata:
   spatial_scope: federal  # or state, local
   state: SA  # For state-level (null for federal)
-  lga_codes: [40070, 40280]  # ABS LGA codes
+  lga_codes: [40070, 45890]  # ABS LGA codes
   lga_names: [City of Adelaide, Port Adelaide Enfield]
   applies_to_all_lgas: false  # true for state/federal
   applies_to_point: false  # vs polygon

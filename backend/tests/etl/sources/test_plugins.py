@@ -181,10 +181,10 @@ class TestLocalGovernmentSource:
 
     def test_get_lga_codes(self):
         """Test getting LGA codes."""
-        config = {"spatial_metadata": {"lga_codes": [40070, 40280]}}
+        config = {"spatial_metadata": {"lga_codes": [40070, 45890]}}
         source = LocalGovernmentSource(config)
         codes = source.get_lga_codes()
-        assert codes == [40070, 40280]
+        assert codes == [40070, 45890]
 
     def test_get_lga_names(self):
         """Test getting LGA names."""

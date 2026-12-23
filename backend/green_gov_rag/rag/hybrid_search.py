@@ -429,7 +429,7 @@ class HybridGeospatialSearch:
         Example:
         -------
             >>> search_with_auto_location("emission rules in Port Adelaide Enfield", k=5)
-            # Automatically extracts LGA code "40280" and state "SA"
+            # Automatically extracts LGA code "45890" and state "SA"
 
         """
         if not self.ner:

@@ -126,7 +126,7 @@ source.get_esg_metadata()         # Full ESG dict
 ### LocalGovernmentSource
 
 ```python
-source.get_lga_codes()      # [40070, 40280]
+source.get_lga_codes()      # [40070, 45890]
 source.get_lga_names()      # ['City of Adelaide']
 source.get_state()          # 'SA'
 source.applies_to_point()   # True/False

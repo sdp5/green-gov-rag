@@ -8,6 +8,9 @@ fit together rather than in any single stage.
 from __future__ import annotations
 
 import json
+import os
+import signal
+from pathlib import Path
 from unittest.mock import patch
 
 import fitz
@@ -29,6 +32,7 @@ from green_gov_rag.models.document_version import DocumentVersion
 
 URL_A = "https://council-a.example.gov.au/Tree-Policy.pdf"
 URL_B = "https://council-b.example.gov.au/Tree-Policy.pdf"
+URL_C = "https://council-c.example.gov.au/Tree-Policy.pdf"
 REGISTER_API = "https://api.prod.legislation.gov.au/v1"
 ACT = "https://www.legislation.gov.au/C2004A00001/latest/text/original/pdf"
 CHANGED_DOCS = "chunks/changed_docs.json"
@@ -587,3 +591,119 @@ def test_stage_fails_if_any_document_does(pipeline, monkeypatch, command, broken
     assert exit_code(*command) == 1
     assert len(calls) == 2
     assert exit_code(*command) == 0  # only the failed document is left
+
+
+# --- Parsing in parallel --------------------------------------------------
+
+
+def parsed(pipeline) -> dict[str, list]:
+    """Return every parsed document by URL."""
+    adapter = pipeline.adapter
+    keys = adapter.list_files_by_prefix("processed/", suffix="_parsed.json")
+    return {
+        elements[0]["metadata"]["source_pdf_url"]: elements
+        for elements in map(adapter.read_json, keys)
+    }
+
+
+def break_rule_a(monkeypatch, action) -> None:
+    """Run `action` in place of parsing the document that contains Rule A."""
+    original = cli.parse_file_structured
+
+    def parse(path, **kwargs):
+        if b"Rule A" in Path(path).read_bytes():
+            action()
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(cli, "parse_file_structured", parse)
+
+
+@pytest.fixture()
+def three_documents(pipeline):
+    """A pipeline with three downloaded documents, Rule A to Rule C."""
+    pipeline.site.pages = {
+        url: page(f"Rule {name}.") for url, name in zip((URL_A, URL_B, URL_C), "ABC")
+    }
+    pipeline.configure(*(entry(url, url) for url in pipeline.site.pages))
+    pipeline.ingest()
+    return pipeline
+
+
+def test_workers_parse_in_other_processes(three_documents, monkeypatch):
+    """The option must do more than be accepted."""
+
+    def report_process(path, base_metadata, **_):
+        return [{"content": str(os.getpid()), "metadata": base_metadata}]
+
+    monkeypatch.setattr(cli, "parse_file_structured", report_process)
+    three_documents.run("etl", "parse", "--workers", "2")
+    processes = {e[0]["content"] for e in parsed(three_documents).values()}
+    assert processes and str(os.getpid()) not in processes
+
+
+def test_workers_give_the_same_result_as_one(three_documents):
+    """Citations and text can't depend on how many workers there were."""
+    three_documents.run("etl", "parse")
+    expected = parsed(three_documents)
+    for key in three_documents.adapter.list_files_by_prefix("processed/"):
+        three_documents.adapter.storage.delete_file(
+            three_documents.adapter.container, key
+        )
+    assert not parsed(three_documents)
+
+    three_documents.run("etl", "parse", "--workers", "2")
+    assert len(expected) == 3
+    assert parsed(three_documents) == expected
+
+
+def test_workers_replace_an_amended_document_only(three_documents):
+    """An amended law must replace the old text; the rest is left alone."""
+    three_documents.run("etl", "parse", "--workers", "2")
+    three_documents.site.pages[URL_A] = page("Rule A, amended.")
+    three_documents.ingest()
+    output = three_documents.run("etl", "parse", "--workers", "2")
+    assert "Skipped 2 already-parsed" in output
+    assert "amended" in json.dumps(parsed(three_documents)[URL_A])
+
+
+def test_workers_report_a_failed_document(three_documents, monkeypatch):
+    """One bad document fails the run, but not the other documents."""
+
+    def fail():
+        raise RuntimeError("broken document")
+
+    with monkeypatch.context() as patched:
+        break_rule_a(patched, fail)
+        result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "2"])
+    assert result.exit_code == 1
+    assert "broken document" in result.output
+    assert set(parsed(three_documents)) == {URL_B, URL_C}
+    three_documents.run("etl", "parse", "--workers", "2")
+    assert set(parsed(three_documents)) == {URL_A, URL_B, URL_C}
+
+
+def test_killed_worker_fails_only_its_own_document(three_documents, monkeypatch):
+    """Running out of memory kills a worker without raising anything."""
+
+    def too_slow(*_):
+        raise TimeoutError("parse hung after its worker was killed")
+
+    previous = signal.signal(signal.SIGALRM, too_slow)
+    signal.alarm(60)
+    try:
+        break_rule_a(monkeypatch, lambda: os.kill(os.getpid(), signal.SIGKILL))
+        result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "2"])
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+    assert result.exit_code == 1
+    assert "✗ 1 failed" in result.output
+    assert "out of memory" in result.output
+    assert set(parsed(three_documents)) == {URL_B, URL_C}
+
+
+def test_workers_must_be_positive():
+    """Zero would otherwise mean something different on each machine."""
+    result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "0"])
+    assert result.exit_code == 2
+    assert "not in the range" in result.output

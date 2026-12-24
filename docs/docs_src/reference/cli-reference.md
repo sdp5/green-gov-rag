@@ -52,6 +52,11 @@ Turn downloaded PDF and HTML files into structured JSON.
 | Option | Meaning | Default |
 |---|---|---|
 | `--fast` / `--accurate` | `--accurate` is slower but better for tables and columns | `--fast` |
+| `--workers`, `-w` | Documents to parse at once | 1 |
+
+Each worker needs about 1 GB of memory with `--fast`. Measure `--accurate` before using
+several. If a worker is killed, the command carries on with the other documents, names the
+one that failed and exits with an error.
 
 ### `etl chunk`
 

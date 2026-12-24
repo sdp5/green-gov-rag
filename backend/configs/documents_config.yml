@@ -24,10 +24,14 @@ documents:
   - title: National Construction Code (NCC)
     source_url: https://ncc.abcb.gov.au/
     download_urls:
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-volume-one.pdf
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-volume-two.pdf
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-volume-three.pdf
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-abcb-housing-provisions.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-volume-one.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-volume-two.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-volume-three.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-abcb-housing-provisions.pdf
+      # The PDFs above are the text of 1 May 2023. These change it, up to 29 July 2025
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/NCC%202022%20Amdt%201%20v1.1.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/NCC%202022%20Amdt%202_0.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2026/NCC%202022A2%20corrigendum%201.0.pdf
     jurisdiction: federal
     category: building
     topic: standards

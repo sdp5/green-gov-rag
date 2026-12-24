@@ -12,7 +12,7 @@
 # If a new version of a document fails one, look at the page: either the rule changed and
 # the fact needs updating, or we read the page wrongly.
 
-- url: 'https://ncc.abcb.gov.au/system/files/ncc/ncc2022-abcb-housing-provisions.pdf'
+- url: 'https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-abcb-housing-provisions.pdf'
   facts:
     - page: 123
       heading: 'Floor load width'
@@ -96,7 +96,7 @@
       heading: 'Maximum Site Coverage'
       row: ['>700sqm', '40%']
 
-- url: 'https://www.waverley.nsw.gov.au/media/documents/building_and_development/dcp/dcp_2022/Waverley_DCP_2022_Part_C_-_Residential_Development.pdf'
+- url: 'https://www.waverley.nsw.gov.au/sites/default/files/2026-11/waverley-development-control-plan-part-c-residential-development_0.pdf'
   facts:
     - page: 8
       heading: 'Side setback'
@@ -121,19 +121,20 @@
     - page: 43
       row: ['landscaped deep soil area of 2m', 'along one side boundary']
 
-- url: 'https://www.cityofsydney.nsw.gov.au/-/media/corporate/files/publications/development-control-plans/section4_dcp2012_091222.pdf?download=true'
+- url: 'https://www.cityofsydney.nsw.gov.au/-/jssmedia/corporate/files/publications/dcp/sydney-dcp-2012/section4_dcp2012_181226.pdf'
   facts:
-    - page: 8
+    - page: 5
       row: ['set back by a minimum of 900mm', 'minimum distance of 2.4m to either side']
-    - page: 33
-      heading: 'more than 20 dwellings'
-      row: ['Studio', '5 - 10%']
-      before: '1 bedroom'
-    - page: 33
-      heading: 'more than 20 dwellings'
-      row: ['2 bedroom', '40 - 75%']
-      before: '3+ bedroom'
-    - page: 33
+    - page: 29
+      heading: 'more than 20 new dwellings'
+      row: ['three or more bedrooms', 'at least 20 per cent']
+      before: 'Dwellings with one bedroom'
+    - page: 29
+      heading: 'more than 20 new dwellings'
+      row: ['two bedrooms', 'up to 50 per cent']
+
+- url: 'https://www.cityofsydney.nsw.gov.au/-/jssmedia/corporate/files/publications/dcp/sydney-dcp-2012/section3_dcp2012_181226.pdf'
+  facts:
+    - page: 164
       heading: 'must not exceed'
-      row: ['38dB for bedrooms', '10pm-7am']
-      before: '48dB for main living areas'
+      row: ['LAeq (1 hour) 35dB', '10pm to 7am']

@@ -54,9 +54,16 @@ Turn downloaded PDF and HTML files into structured JSON.
 | `--fast` / `--accurate` | `--accurate` is slower but better for tables and columns | `--fast` |
 | `--workers`, `-w` | Documents to parse at once | 1 |
 
-Each worker needs about 1 GB of memory with `--fast`. Measure `--accurate` before using
-several. If a worker is killed, the command carries on with the other documents, names the
-one that failed and exits with an error.
+Documents already parsed are skipped, unless the file, its `parsing_strategy` or the mode has
+changed. `parsing_strategy` in the config wins over `--fast` and `--accurate`.
+
+If the main PDF parser fails on a document, a simpler one is used. The command lists these
+documents and tries them again next time.
+
+Each worker needs about 1 GB of memory with `--fast`. Accurate mode used 1.5 GB on a few
+pages, even when only `parsing_strategy` asks for it, so measure it before using several.
+If a worker is killed, the command carries on with the other documents, names the one that
+failed and exits with an error.
 
 ### `etl chunk`
 

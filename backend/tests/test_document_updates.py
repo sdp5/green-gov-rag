@@ -634,19 +634,21 @@ def three_documents(pipeline):
     return pipeline
 
 
-def test_workers_parse_in_other_processes(three_documents, monkeypatch):
+@pytest.mark.parametrize("option", [("--workers", "2"), ("-w", "3")])
+def test_workers_parse_in_other_processes(three_documents, monkeypatch, option):
     """The option must do more than be accepted."""
 
     def report_process(path, base_metadata, **_):
         return [{"content": str(os.getpid()), "metadata": base_metadata}]
 
     monkeypatch.setattr(cli, "parse_file_structured", report_process)
-    three_documents.run("etl", "parse", "--workers", "2")
+    three_documents.run("etl", "parse", *option)
     processes = {e[0]["content"] for e in parsed(three_documents).values()}
     assert processes and str(os.getpid()) not in processes
 
 
-def test_workers_give_the_same_result_as_one(three_documents):
+@pytest.mark.parametrize("workers", ["2", "8"], ids=["fewer", "more than documents"])
+def test_workers_give_the_same_result_as_one(three_documents, workers):
     """Citations and text can't depend on how many workers there were."""
     three_documents.run("etl", "parse")
     expected = parsed(three_documents)
@@ -656,38 +658,57 @@ def test_workers_give_the_same_result_as_one(three_documents):
         )
     assert not parsed(three_documents)
 
-    three_documents.run("etl", "parse", "--workers", "2")
+    three_documents.run("etl", "parse", "--workers", workers)
     assert len(expected) == 3
     assert parsed(three_documents) == expected
 
 
-def test_workers_replace_an_amended_document_only(three_documents):
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_only_an_amended_document_is_parsed_again(three_documents, workers):
     """An amended law must replace the old text; the rest is left alone."""
-    three_documents.run("etl", "parse", "--workers", "2")
+    three_documents.run("etl", "parse", "--workers", workers)
     three_documents.site.pages[URL_A] = page("Rule A, amended.")
     three_documents.ingest()
-    output = three_documents.run("etl", "parse", "--workers", "2")
+    output = three_documents.run("etl", "parse", "--workers", workers)
     assert "Skipped 2 already-parsed" in output
     assert "amended" in json.dumps(parsed(three_documents)[URL_A])
 
 
-def test_workers_report_a_failed_document(three_documents, monkeypatch):
+@pytest.mark.parametrize("workers", ["1", "2"])
+@pytest.mark.parametrize(
+    ("error", "shown"),
+    [
+        (RuntimeError("broken document"), "broken document"),
+        (MemoryError(), "MemoryError"),
+        (RuntimeError("can't be sent", lambda: None), "can't be sent"),
+    ],
+    ids=["with a message", "without a message", "can't leave its process"],
+)
+def test_a_failed_document_is_reported(
+    three_documents, monkeypatch, workers, error, shown
+):
     """One bad document fails the run, but not the other documents."""
+    parse = ["etl", "parse", "--workers", workers]
 
     def fail():
-        raise RuntimeError("broken document")
+        raise error
 
     with monkeypatch.context() as patched:
         break_rule_a(patched, fail)
-        result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "2"])
+        result = CliRunner().invoke(cli.app, parse)
     assert result.exit_code == 1
-    assert "broken document" in result.output
+    assert shown in result.output
     assert set(parsed(three_documents)) == {URL_B, URL_C}
-    three_documents.run("etl", "parse", "--workers", "2")
+    three_documents.run(*parse)
     assert set(parsed(three_documents)) == {URL_A, URL_B, URL_C}
 
 
-def test_killed_worker_fails_only_its_own_document(three_documents, monkeypatch):
+@pytest.mark.parametrize(
+    "die",
+    [lambda: os.kill(os.getpid(), signal.SIGKILL), lambda: os._exit(1)],
+    ids=["killed", "exits"],
+)
+def test_lost_worker_fails_only_its_own_document(three_documents, monkeypatch, die):
     """Running out of memory kills a worker without raising anything."""
 
     def too_slow(*_):
@@ -696,7 +717,7 @@ def test_killed_worker_fails_only_its_own_document(three_documents, monkeypatch)
     previous = signal.signal(signal.SIGALRM, too_slow)
     signal.alarm(60)
     try:
-        break_rule_a(monkeypatch, lambda: os.kill(os.getpid(), signal.SIGKILL))
+        break_rule_a(monkeypatch, die)
         result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "2"])
     finally:
         signal.alarm(0)
@@ -707,23 +728,33 @@ def test_killed_worker_fails_only_its_own_document(three_documents, monkeypatch)
     assert set(parsed(three_documents)) == {URL_B, URL_C}
 
 
-def test_square_brackets_in_an_error_are_shown(three_documents, monkeypatch):
-    """The console reads [pdf] as styling, which spoiled the install command."""
+@pytest.mark.parametrize("text", ["green_gov_rag[pdf]", "[red]", "[/closed]"])
+def test_square_brackets_in_an_error_are_shown(three_documents, monkeypatch, text):
+    """The console reads them as styling: they vanish, or stop the command."""
 
     def fail():
-        msg = "pip install 'green_gov_rag[pdf]'"
-        raise RuntimeError(msg)
+        raise RuntimeError(text)
 
     break_rule_a(monkeypatch, fail)
     result = CliRunner().invoke(cli.app, ["etl", "parse"])
-    assert "green_gov_rag[pdf]" in result.output
+    assert text in result.output
+    assert "Parsed 2 documents" in result.output
 
 
-def test_workers_must_be_positive():
+@pytest.mark.parametrize(
+    ("workers", "message"),
+    [
+        ("0", "not in the range"),
+        ("-1", "not in the range"),
+        ("1.5", "not a valid integer"),
+        ("two", "not a valid integer"),
+    ],
+)
+def test_workers_must_be_a_positive_whole_number(workers, message):
     """Zero would otherwise mean something different on each machine."""
-    result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "0"])
+    result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", workers])
     assert result.exit_code == 2
-    assert "not in the range" in result.output
+    assert message in result.output
 
 
 URL_PDF = "https://example.gov.au/plan.pdf"
@@ -743,42 +774,76 @@ def modes(monkeypatch):
     """Replace the main PDF parser, and list the modes it was asked for."""
     used = []
 
-    def partition(*_, strategy, **__):
-        used.append(strategy)
-        return [Text(f"Read in {strategy} mode.")]
+    def partition(*_, strategy, extract_images_in_pdf, **__):
+        mode = strategy + " with images" * extract_images_in_pdf
+        used.append(mode)
+        return [Text(f"Read in {mode} mode.")]
 
     monkeypatch.setattr(unstructured_parser, "partition_pdf", partition)
     return used
 
 
-def test_parse_again_in_another_mode(one_pdf, modes):
-    """The second command would otherwise skip the document and do nothing."""
-    one_pdf.run("etl", "parse")
-    one_pdf.run("etl", "parse", "--accurate")
-    assert modes == ["fast", "hi_res"]
-    assert "Skipped 1" in one_pdf.run("etl", "parse", "--accurate")
-    assert modes == ["fast", "hi_res"]
+def set_strategy(pipeline, strategy: str | None) -> None:
+    """Change the document's `parsing_strategy`, or remove it."""
+    setting = {"parsing_strategy": strategy} if strategy else {}
+    pipeline.configure(entry(URL_PDF, **setting))
+    pipeline.run(
+        "etl", "ingest", "--config", str(pipeline.config), "--refresh-metadata"
+    )
 
 
-def test_a_new_parsing_strategy_reaches_the_chunks(one_pdf, modes):
+@pytest.mark.parametrize(
+    ("strategy", "options", "expected"),
+    [
+        (None, ("--fast", "--accurate"), ["fast", "hi_res"]),
+        (None, ("--accurate", "--fast"), ["hi_res", "fast"]),
+        ("auto", ("--fast", "--accurate"), ["fast", "hi_res"]),
+        ("misspelt", ("--fast", "--accurate"), ["fast", "hi_res"]),
+        ("fast", ("--fast", "--accurate"), ["fast"]),
+        ("HI_RES", ("--fast", "--accurate"), ["hi_res"]),
+    ],
+)
+def test_parse_again_only_in_another_mode(one_pdf, modes, strategy, options, expected):
+    """The config wins over the option, unless it leaves the choice open."""
+    set_strategy(one_pdf, strategy)
+    for option in options:
+        one_pdf.run("etl", "parse", option)
+    assert modes == expected
+    assert "Skipped 1" in one_pdf.run("etl", "parse", options[-1])
+    assert modes == expected
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "expected"),
+    [
+        (None, "hi_res", "hi_res"),
+        ("hi_res", "fast", "fast"),
+        ("hi_res", None, "fast"),
+        ("hi_res", "hi_res_vision", "hi_res with images"),
+    ],
+)
+def test_a_new_parsing_strategy_reaches_the_chunks(
+    one_pdf, modes, before, after, expected
+):
     """The file is the same, so its hash alone can't show the change."""
-    one_pdf.run("etl", "parse")
-    one_pdf.run("etl", "chunk")
-    one_pdf.configure(entry(URL_PDF, parsing_strategy="hi_res"))
-    one_pdf.run("etl", "ingest", "--config", str(one_pdf.config), "--refresh-metadata")
-    one_pdf.run("etl", "parse")
-    one_pdf.run("etl", "chunk")
+    for strategy in (before, after):
+        set_strategy(one_pdf, strategy)
+        one_pdf.run("etl", "parse")
+        one_pdf.run("etl", "chunk")
     [key] = one_pdf.adapter.list_files_by_prefix("chunks/", suffix="_chunks.json")
     [chunk] = one_pdf.adapter.read_json(key)
-    assert chunk["content"] == "Read in hi_res mode."
+    assert chunk["content"] == f"Read in {expected} mode."
 
 
 @pytest.mark.parametrize("workers", ["1", "2"])
-def test_the_simpler_parser_is_only_a_stopgap(one_pdf, modes, monkeypatch, workers):
+@pytest.mark.parametrize("error", [MemoryError(), OSError("no OCR")], ids=repr)
+def test_the_simpler_parser_is_only_a_stopgap(
+    one_pdf, modes, monkeypatch, workers, error
+):
     """After a passing problem, the next run must use the main parser."""
 
     def fail(*_, **__):
-        raise MemoryError
+        raise error
 
     with monkeypatch.context() as patched:
         patched.setattr(unstructured_parser, "partition_pdf", fail)
@@ -790,23 +855,30 @@ def test_the_simpler_parser_is_only_a_stopgap(one_pdf, modes, monkeypatch, worke
     assert parsed(one_pdf)[URL_PDF][0]["content"] == "Read in fast mode."
 
 
-def test_output_that_was_not_saved_is_a_failure(one_pdf, monkeypatch):
+@pytest.mark.parametrize("unsaved", ["_parsed.json", ".metadata.json"])
+def test_output_that_was_not_saved_is_a_failure(one_pdf, modes, monkeypatch, unsaved):
     """Some storage errors have no message, and nothing may look finished."""
     write_json = ETLStorageAdapter.write_json
 
     def fail(self, key, data):
-        if key.endswith("_parsed.json"):
+        if key.endswith(unsaved):
             raise OSError
         write_json(self, key, data)
 
-    monkeypatch.setattr(ETLStorageAdapter, "write_json", fail)
-    result = CliRunner().invoke(cli.app, ["etl", "parse"])
+    with monkeypatch.context() as patched:
+        patched.setattr(ETLStorageAdapter, "write_json", fail)
+        result = CliRunner().invoke(cli.app, ["etl", "parse"])
     assert result.exit_code == 1
     assert "OSError" in result.output
-    assert one_pdf.adapter.list_files_by_prefix("processed/") == []
+    finished = one_pdf.adapter.list_files_by_prefix(
+        "processed/", suffix=".metadata.json"
+    )
+    assert finished == []
+    assert "Parsed 1 documents" in one_pdf.run("etl", "parse")
 
 
-def test_ctrl_c_stops_the_workers(tmp_path):
+@pytest.mark.parametrize("workers", [2, 4])
+def test_ctrl_c_stops_the_workers(tmp_path, workers):
     """Otherwise every waiting document is still parsed, without a word."""
     log = tmp_path / "log"
     log.touch()
@@ -820,7 +892,7 @@ def parse(key, _):
     time.sleep(1)
 
 cli._parse_document = parse
-list(cli._parse_in_parallel([str(n) for n in range(20)], None, 2))
+list(cli._parse_in_parallel([str(n) for n in range(20)], None, {workers}))
 """
     process = subprocess.Popen(  # noqa: S603
         [sys.executable, "-c", script],
@@ -837,4 +909,4 @@ list(cli._parse_in_parallel([str(n) for n in range(20)], None, 2))
     finally:
         if process.poll() is None:
             os.killpg(process.pid, signal.SIGKILL)
-    assert len(log.read_text().split()) <= 4
+    assert len(log.read_text().split()) <= 2 * workers

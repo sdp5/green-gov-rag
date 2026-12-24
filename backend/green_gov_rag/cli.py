@@ -36,7 +36,10 @@ from green_gov_rag.etl.db_writer import (
 )
 from green_gov_rag.etl.metadata_tagger import MetadataTagger
 from green_gov_rag.etl.parsers import parse_file_structured
-from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
+from green_gov_rag.etl.parsers.layout_parser import (
+    HierarchicalPDFParser,
+    _classification_from_metadata,
+)
 from green_gov_rag.etl.pipeline import EnhancedETLPipeline
 from green_gov_rag.etl.storage_adapter import CHANGED_DOCS_KEY, ETLStorageAdapter
 from green_gov_rag.models.base import engine
@@ -155,7 +158,11 @@ def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
 
             parse_as = "html"
             if doc_key.lower().endswith(".pdf"):
-                parse_as = base_metadata.get("parsing_strategy") or strategy.value
+                # "auto" and unknown values leave the choice to the command
+                from_config = _classification_from_metadata(base_metadata)
+                parse_as = (
+                    base_metadata["parsing_strategy"] if from_config else strategy.value
+                )
             version = (base_metadata.get("sha256"), parse_as)
             if _is_up_to_date(adapter, out_key, processed_meta_key, version):
                 return ParseResult()

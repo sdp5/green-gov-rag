@@ -300,7 +300,8 @@ def test_asks_like_a_visitor_without_cache_or_history(service) -> None:
     assert result["response"]["answer"] == "Up to 1.2 m"
     assert result["response"]["query_id"] is None
     assert result["tokens"] == {"input": 90, "output": 9}
-    assert "Waverley" in service.rag_agent.chain.vector_store.filters["lga_names"]
+    [*_, council] = service.rag_agent.chain.vector_store.filters["any_of"]
+    assert "Waverley" in council["lga_names"]
     assert pages_found(FENCE, result["response"]["sources"]) == 1.0
     assert result["documents"][0].page_content == "Fences: 1.2m"
 

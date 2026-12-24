@@ -15,89 +15,45 @@ based on metadata such as jurisdiction, region, category, or topic.
 
 from __future__ import annotations
 
+from typing import Any
+
+
+def _lower(value: Any) -> Any:
+    return value.lower() if isinstance(value, str) else value
+
+
+def _matches(metadata: dict, filters: dict) -> bool:
+    """Check one document. Every filter must match."""
+    for key, value in filters.items():
+        if key == "any_of":
+            if not any(_matches(metadata, option) for option in value):
+                return False
+            continue
+        path = "spatial_metadata.lga_names" if key == "lga_names" else key
+        found: Any = metadata
+        for part in path.split("."):
+            found = found.get(part) if isinstance(found, dict) else None
+        stored = [_lower(v) for v in (found if isinstance(found, list) else [found])]
+        wanted = value if isinstance(value, list) else [value]
+        if not any(_lower(v) in stored for v in wanted):
+            return False
+    return True
+
 
 def filter_by_metadata(documents: list[dict], filters: dict) -> list[dict]:
     """Filters a list of document chunks based on metadata criteria.
 
-    Performs case-insensitive string matching for all filter values.
-    Special handling for LGA filtering via spatial_metadata.lga_names array.
+    Every filter must match, and capitals don't matter. A list matches if any of its
+    values does. Dots reach into nested metadata.
 
     :param documents: List of document chunks, each chunk is a dict with 'metadata' key
     :param filters: Dictionary with metadata keys and expected values
                     Example: {"jurisdiction": "state", "region": "South Australia"}
-                    Special key "lga_names" filters by spatial_metadata.lga_names array
+                    "lga_names" matches the document's councils. "any_of" is a list of
+                    filters of which at least one must match
     :return: Filtered list of document chunks
     """
-    filtered_docs = []
-
-    for doc in documents:
-        metadata = doc.get("metadata", {})
-        match = True
-        for key, value in filters.items():
-            # Special handling for LGA names (nested in spatial_metadata)
-            if key == "lga_names":
-                spatial_metadata = metadata.get("spatial_metadata", {})
-                lga_names = spatial_metadata.get("lga_names", [])
-                # Check if any of the requested LGAs match any in the document
-                if isinstance(value, list):
-                    # Normalize for comparison
-                    normalized_filters = [
-                        v.lower() if isinstance(v, str) else v for v in value
-                    ]
-                    normalized_lgas = [
-                        lga.lower() if isinstance(lga, str) else lga
-                        for lga in lga_names
-                    ]
-                    # Check if any filter LGA matches any document LGA
-                    if not any(lga in normalized_lgas for lga in normalized_filters):
-                        match = False
-                        break
-                else:
-                    # Single LGA
-                    normalized_value = (
-                        value.lower() if isinstance(value, str) else value
-                    )
-                    normalized_lgas = [
-                        lga.lower() if isinstance(lga, str) else lga
-                        for lga in lga_names
-                    ]
-                    if normalized_value not in normalized_lgas:
-                        match = False
-                        break
-            # Skip region_specified (used only for filters_applied transparency)
-            elif key == "region_specified":
-                continue
-            else:
-                # Standard metadata filtering
-                metadata_value = metadata.get(key)
-
-                # Support list of values for a key (OR condition)
-                if isinstance(value, list):
-                    # Normalize both filter values and metadata value for comparison
-                    normalized_filters = [
-                        v.lower() if isinstance(v, str) else v for v in value
-                    ]
-                    normalized_meta = (
-                        metadata_value.lower()
-                        if isinstance(metadata_value, str)
-                        else metadata_value
-                    )
-                    if normalized_meta not in normalized_filters:
-                        match = False
-                        break
-                else:
-                    # Single value - case-insensitive comparison for strings
-                    if isinstance(value, str) and isinstance(metadata_value, str):
-                        if value.lower() != metadata_value.lower():
-                            match = False
-                            break
-                    elif metadata_value != value:
-                        match = False
-                        break
-        if match:
-            filtered_docs.append(doc)
-
-    return filtered_docs
+    return [doc for doc in documents if _matches(doc.get("metadata") or {}, filters)]
 
 
 # Example usage

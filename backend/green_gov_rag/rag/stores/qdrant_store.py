@@ -262,15 +262,18 @@ class QdrantVectorStore(VectorStoreInterface):
 
         Special handling for LGA filtering:
         - lga_names: Filters by metadata.spatial_metadata.lga_names array
+
+        "any_of" is a list of filters of which at least one must match.
         """
-        must_conditions = []
+        must_conditions: list[dict[str, Any]] = []
 
         for key, value in metadata_filters.items():
             # Special handling for LGA names (nested in spatial_metadata)
             if key == "lga_names":
                 filter_key = "metadata.spatial_metadata.lga_names"
-            # Skip region_specified (used only for filters_applied transparency)
-            elif key == "region_specified":
+            elif key == "any_of":
+                options = [self._build_qdrant_filter(option) for option in value]
+                must_conditions.append({"should": options})
                 continue
             else:
                 # Add 'metadata.' prefix for nested structure

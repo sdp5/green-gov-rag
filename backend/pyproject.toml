@@ -11,7 +11,7 @@ where = ["."]
 namespaces = false
 
 [tool.setuptools.package-data]
-"green_gov_rag" = ["py.typed"]
+"green_gov_rag" = ["py.typed", "rag/councils.json"]
 
 [tool.setuptools_scm]
 version_file = "green_gov_rag/_version.py"

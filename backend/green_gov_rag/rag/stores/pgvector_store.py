@@ -6,7 +6,7 @@ import logging
 from typing import Any
 
 from langchain.docstore.document import Document
-from sqlalchemy import ColumnElement, cast, false, func, literal, or_, update
+from sqlalchemy import and_, ColumnElement, cast, false, func, literal, or_, update
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Session, col, select
 
@@ -129,12 +129,14 @@ class PgVectorStore(VectorStoreInterface):
 
         Every filter must match. A list matches if any of its values does, and a
         value matches a metadata list that contains it. Dots reach into nested
-        metadata.
+        metadata. "any_of" is a list of filters of which at least one must match.
         """
         metadata: Any = cast(col(Chunk.metadata_), JSONB)
         conditions = []
         for key, value in metadata_filters.items():
-            if key == "region_specified":  # only reported back to the user
+            if key == "any_of":
+                options = (and_(*PgVectorStore._conditions(option)) for option in value)
+                conditions.append(or_(false(), *options))
                 continue
             path = "spatial_metadata.lga_names" if key == "lga_names" else key
             field = metadata[tuple(path.split("."))]

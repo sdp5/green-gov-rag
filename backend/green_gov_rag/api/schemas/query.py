@@ -246,40 +246,49 @@ class QueryResponse(BaseModel):
     filters_applied: dict
     response_time_ms: Optional[float] = None
     query_id: Optional[int] = Field(
-        None, description="Query history ID for feedback submission"
+        default=None, description="Query history ID for feedback submission"
     )
 
     # Document coverage information
     coverage_info: Optional[CoverageInfo] = Field(
-        None,
+        default=None,
         description="LGA document coverage information and contribution link",
+    )
+
+    guardrail_blocked: bool = Field(
+        default=False,
+        description="True if no answer was written. The answer field says why",
+    )
+    guardrail: Optional[str] = Field(
+        default=None,
+        description="Why: place_needed or no_live_source",
     )
 
     # Phase 3: Trust & Compliance Features
     trust_score: Optional[float] = Field(
-        None,
+        default=None,
         description="Overall trust score (0-1) for this response",
         ge=0.0,
         le=1.0,
     )
     trust_confidence: Optional[str] = Field(
-        None,
+        default=None,
         description="Trust confidence level: high, medium, or low",
     )
     trust_breakdown: Optional[dict[str, Any]] = Field(
-        None,
+        default=None,
         description="Detailed trust score breakdown: source_relevance (40%), document_currency (25%), source_authority (15%), conflict_check (10%), quote_accuracy (10%)",
     )
     conflicts_detected: Optional[list[dict[str, Any]]] = Field(
-        None,
+        default=None,
         description="Regulatory conflicts detected between sources",
     )
     hierarchy_explanation: Optional[str] = Field(
-        None,
+        default=None,
         description="Explanation of regulatory hierarchy (Federal > State > Local)",
     )
     citation_warnings: Optional[list[str]] = Field(
-        None,
+        default=None,
         description="Warnings about citation quality or currency",
     )
 

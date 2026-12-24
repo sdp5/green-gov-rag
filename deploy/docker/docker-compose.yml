@@ -2,6 +2,7 @@
 #
 # Default: Production-like local environment (no Airflow)
 # Dev mode: docker-compose --profile dev up (includes Airflow UI)
+# ETL: docker-compose run --rm etl greengovrag-cli etl ingest (one container per run)
 
 services:
   postgres:
@@ -71,7 +72,7 @@ services:
           memory: 3G  # Enough for local embeddings + app stack
         reservations:
           memory: 2G  # Minimum guaranteed
-    environment:
+    environment: &backend-environment
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-greengovrag}
       REDIS_URL: redis://redis:6379
       QDRANT_URL: http://qdrant:6333
@@ -116,6 +117,25 @@ services:
       interval: 30s
       timeout: 10s
       retries: 3
+
+  # Runs one ETL command, then goes away. The backend image has no PDF parsers.
+  etl:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/backend.Dockerfile
+      args:
+        INSTALL_ETL: "true"
+    command: greengovrag-cli etl --help
+    environment: *backend-environment
+    volumes:
+      - ../../data:/app/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_healthy
+    profiles:
+      - etl  # Only started by `docker-compose run`
 
   # Airflow - DEVELOPMENT ONLY
   # Start with: docker-compose --profile dev up

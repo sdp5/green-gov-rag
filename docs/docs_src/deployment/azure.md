@@ -214,13 +214,21 @@ az afd origin create \
 
 ### 9. Run ETL Pipeline
 
+ETL runs in its own image, which adds the PDF parsers and their models. Build it from the
+backend Dockerfile:
+
+```bash
+docker build --build-arg INSTALL_ETL=true \
+  -t ghcr.io/sdp5/green-gov-rag-etl:latest -f deploy/docker/backend.Dockerfile .
+```
+
 **Using Azure Container Instances**:
 
 ```bash
 az container create \
   --resource-group greengovrag-rg \
   --name greengovrag-etl \
-  --image ghcr.io/sdp5/green-gov-rag:latest \
+  --image ghcr.io/sdp5/green-gov-rag-etl:latest \
   --command-line "/bin/sh -c 'greengovrag-cli etl ingest && greengovrag-cli etl parse && greengovrag-cli etl chunk && greengovrag-cli db load-chunks && greengovrag-cli rag index --vector-store qdrant'" \
   --environment-variables \
     LLM_PROVIDER=azure \

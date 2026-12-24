@@ -505,7 +505,7 @@ docker-compose --profile dev up -d
 # Trigger: greengovrag_full_pipeline DAG
 
 # Using CLI (without Airflow)
-docker-compose exec backend sh -c "
+docker-compose run --rm etl sh -c "
   greengovrag-cli etl ingest &&
   greengovrag-cli etl parse &&
   greengovrag-cli etl chunk &&
@@ -695,9 +695,9 @@ gh run list --workflow=aws-etl-scheduled.yml
 gh run view RUN_ID --log
 
 # Run one step at a time locally to find the one that fails
-docker-compose exec backend greengovrag-cli etl ingest
-docker-compose exec backend greengovrag-cli etl parse
-docker-compose exec backend greengovrag-cli etl chunk
+docker-compose run --rm etl greengovrag-cli etl ingest
+docker-compose run --rm etl greengovrag-cli etl parse
+docker-compose run --rm etl greengovrag-cli etl chunk
 
 # Check document source configuration
 cat backend/configs/documents_config.yml

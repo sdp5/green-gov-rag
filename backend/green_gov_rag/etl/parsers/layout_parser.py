@@ -93,6 +93,7 @@ class HierarchicalPDFParser:
         """
         self.default_strategy = default_strategy
         self.enable_classifier = enable_classifier
+        self.fell_back = False  # whether the last document needed the backup parser
 
     def parse_with_structure(
         self,
@@ -123,6 +124,7 @@ class HierarchicalPDFParser:
         """
         pdf_path = Path(pdf_path)
         base_metadata = base_metadata or {}
+        self.fell_back = False
 
         classification = self._resolve_strategy(
             pdf_path, strategy_override, base_metadata
@@ -141,13 +143,21 @@ class HierarchicalPDFParser:
                 "Azure Document Intelligence strategy is not yet implemented."
             )
 
-        # Try Unstructured.io first (primary parser) — create fresh per document
-        # so each doc can have a different strategy without caching issues.
+        # Without its packages every document would get the weaker parser, so stop
         try:
             from green_gov_rag.etl.parsers.unstructured_parser import (
                 UnstructuredPDFParser,
             )
+        except ImportError as e:
+            msg = (
+                f"PDF parser can't load ({e}). "
+                "Install it with: pip install 'green_gov_rag[pdf]'"
+            )
+            raise RuntimeError(msg) from e
 
+        # Try Unstructured.io first (primary parser) — create fresh per document
+        # so each doc can have a different strategy without caching issues.
+        try:
             unstructured_parser = UnstructuredPDFParser(
                 strategy=classification.strategy.value,
                 extract_images=classification.extract_images,
@@ -155,7 +165,13 @@ class HierarchicalPDFParser:
             return unstructured_parser.parse_with_structure(pdf_path, base_metadata)
 
         except Exception as e:
-            # Fall back to PyMuPDF parser
+            logger.warning(
+                "%s: %s parsing failed, using the simpler PyMuPDF parser: %s",
+                pdf_path.name,
+                classification.strategy.value,
+                e,
+            )
+            self.fell_back = True
             try:
                 from green_gov_rag.etl.parsers.pdf_parser import StructuredPDFParser
 

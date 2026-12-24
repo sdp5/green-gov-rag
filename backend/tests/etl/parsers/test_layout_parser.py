@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sys
 from unittest.mock import patch
 
+import fitz
 import pytest
 
 from green_gov_rag.etl.parsers.layout_parser import (
@@ -201,3 +203,48 @@ class TestADIStrategy:
 
         with pytest.raises(NotImplementedError, match="Azure Document Intelligence"):
             parser.parse_with_structure(pdf, strategy_override=adi_result)
+
+
+# ---------------------------------------------------------------------------
+# Test the backup parser is never used silently
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", [PDFParserStrategy.FAST, PDFParserStrategy.HI_RES])
+class TestFallback:
+    """PyMuPDF finds less structure, so using it must be a visible choice."""
+
+    PARSER = "green_gov_rag.etl.parsers.unstructured_parser"
+
+    def _parse(self, tmp_path, mode):
+        pdf = tmp_path / "flood-map.pdf"
+        document = fitz.open()
+        document.new_page().insert_text((72, 72), "Trees over 5 m need a permit.")
+        document.save(pdf)
+        parser = HierarchicalPDFParser(default_strategy=mode, enable_classifier=False)
+        return parser.parse_with_structure(pdf, {"title": "Flood map"})
+
+    def test_missing_packages_stop_the_parse(self, tmp_path, monkeypatch, mode):
+        """An image without the PDF packages must not look like it works."""
+        monkeypatch.setitem(sys.modules, self.PARSER, None)
+        with pytest.raises(RuntimeError, match=r"green_gov_rag\[pdf\]"):
+            self._parse(tmp_path, mode)
+
+    def test_one_document_falling_back_is_reported(self, tmp_path, caplog, mode):
+        """The warning names the document, the mode that failed and the reason."""
+        with patch(f"{self.PARSER}.partition_pdf", side_effect=OSError("no OCR")):
+            elements = self._parse(tmp_path, mode)
+        assert "permit" in elements[0]["content"]
+        assert elements[0]["metadata"]["title"] == "Flood map"
+        for detail in ("flood-map.pdf", mode.value, "no OCR"):
+            assert detail in caplog.text
+
+    def test_no_parser_can_read_it(self, tmp_path, mode):
+        """An empty result would look like a document without text."""
+        simpler = "green_gov_rag.etl.parsers.pdf_parser.StructuredPDFParser"
+        with patch(
+            f"{self.PARSER}.partition_pdf", side_effect=OSError("no OCR")
+        ), patch(simpler, side_effect=OSError("damaged")), pytest.raises(
+            RuntimeError, match=r"(?s)no OCR.*damaged"
+        ):
+            self._parse(tmp_path, mode)

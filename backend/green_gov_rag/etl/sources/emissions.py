@@ -103,13 +103,8 @@ class EmissionsReportingSource(DocumentSource):
             "source_url": self.config.get("source_url"),
         }
 
-        # Include ESG metadata
-        if "esg_metadata" in self.config:
-            metadata["esg_metadata"] = self.config["esg_metadata"]
-
-        # Include spatial metadata
-        if "spatial_metadata" in self.config:
-            metadata["spatial_metadata"] = self.config["spatial_metadata"]
+        # esg_metadata, spatial_metadata and parsing_strategy, if configured
+        metadata.update(self._extract_structured_metadata())
 
         return metadata
 

@@ -8,11 +8,16 @@ from __future__ import annotations
 
 import hashlib
 import json
+import signal
+from collections.abc import Iterator
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
 from pathlib import Path
-from typing import Optional
+from typing import Any, NamedTuple, Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from sqlmodel import Session, select
 
@@ -31,7 +36,10 @@ from green_gov_rag.etl.db_writer import (
 )
 from green_gov_rag.etl.metadata_tagger import MetadataTagger
 from green_gov_rag.etl.parsers import parse_file_structured
-from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
+from green_gov_rag.etl.parsers.layout_parser import (
+    HierarchicalPDFParser,
+    _classification_from_metadata,
+)
 from green_gov_rag.etl.pipeline import EnhancedETLPipeline
 from green_gov_rag.etl.storage_adapter import CHANGED_DOCS_KEY, ETLStorageAdapter
 from green_gov_rag.models.base import engine
@@ -76,23 +84,27 @@ def _exit_if_failed(failed: list[str]) -> None:
         raise typer.Exit(1)
 
 
-def _source_hash(adapter: ETLStorageAdapter, metadata_key: str) -> str | None:
-    """Return the source file hash recorded in a metadata file, if any."""
+# Hash of the source file, and how it was parsed: a PDF mode, "pymupdf" or "html"
+Version = tuple[Optional[str], Optional[str]]
+
+
+def _version(adapter: ETLStorageAdapter, metadata_key: str) -> Version:
+    """Return the version recorded in a metadata file."""
     if not adapter.file_exists(metadata_key):
-        return None
-    return adapter.read_json(metadata_key).get("sha256")
+        return None, None
+    metadata = adapter.read_json(metadata_key)
+    return metadata.get("sha256"), metadata.get("parsed_as")
 
 
 def _is_up_to_date(
     adapter: ETLStorageAdapter,
     out_key: str,
     out_metadata_key: str,
-    source_hash: str | None,
+    version: Version,
 ) -> bool:
-    """Check that an output exists and came from the current source file."""
+    """Check that an output exists and came from the version given."""
     return (
-        adapter.file_exists(out_key)
-        and _source_hash(adapter, out_metadata_key) == source_hash
+        adapter.file_exists(out_key) and _version(adapter, out_metadata_key) == version
     )
 
 
@@ -115,6 +127,104 @@ def _chunks_fingerprint(chunks: list[tuple[str, dict]]) -> str:
         for text, metadata in chunks
     ]
     return hashlib.sha256(json.dumps(content, sort_keys=True).encode()).hexdigest()
+
+
+class ParseResult(NamedTuple):
+    """What happened to one document."""
+
+    elements: int | None = None  # None if already parsed, or failed
+    error: str | None = None
+    fell_back: bool = False  # read by the simpler PyMuPDF parser
+
+
+def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
+    """Parse one stored document, unless this version is already parsed.
+
+    Runs in a worker process when there are several, so it creates its own
+    storage client, and returns errors as text because not every exception
+    can be sent between processes.
+    """
+    stem = Path(doc_key).stem
+    out_key = f"processed/{stem}_parsed.json"
+    processed_meta_key = f"processed/{stem}.metadata.json"
+    meta_key = f"{doc_key}.metadata.json"
+
+    try:
+        with ETLStorageAdapter() as adapter:
+            # Load base_metadata from ingestion sidecar
+            base_metadata: dict = {}
+            if adapter.file_exists(meta_key):
+                base_metadata = adapter.read_json(meta_key)
+
+            parse_as = "html"
+            if doc_key.lower().endswith(".pdf"):
+                # "auto" and unknown values leave the choice to the command
+                from_config = _classification_from_metadata(base_metadata)
+                parse_as = (
+                    base_metadata["parsing_strategy"] if from_config else strategy.value
+                )
+            version = (base_metadata.get("sha256"), parse_as)
+            if _is_up_to_date(adapter, out_key, processed_meta_key, version):
+                return ParseResult()
+
+            # Ensure file is local (no-op for local backend, download for cloud)
+            local_path = adapter.ensure_local(doc_key)
+
+            # Structured parse: PDF → layout-aware, HTML → text wrapper
+            parser = HierarchicalPDFParser(
+                default_strategy=strategy, enable_classifier=False
+            )
+            structured_elements = parse_file_structured(
+                str(local_path), base_metadata=base_metadata, pdf_parser=parser
+            )
+            adapter.write_json(out_key, structured_elements)
+
+            # Written last: it marks the parsed output as complete. "pymupdf" never
+            # matches the mode asked for, so the next run tries the main parser again.
+            parsed_as = "pymupdf" if parser.fell_back else parse_as
+            adapter.write_json(
+                processed_meta_key, {**base_metadata, "parsed_as": parsed_as}
+            )
+            return ParseResult(len(structured_elements), fell_back=parser.fell_back)
+    except Exception as e:
+        return ParseResult(error=str(e) or type(e).__name__)
+
+
+def _parse_in_parallel(
+    doc_keys: list[str], strategy: PDFParserStrategy, workers: int
+) -> Iterator[tuple[str, ParseResult]]:
+    """Parse documents in worker processes, yielding each as it finishes.
+
+    A killed worker stops the whole pool, without saying which document it had.
+    The unfinished ones are then parsed one at a time, each in a new process, so
+    only the document that kills its worker fails.
+    """
+    unfinished = []
+    # Python workers normally survive Ctrl-C, and would work through the whole queue
+    stop_on_ctrl_c: dict[str, Any] = {
+        "initializer": signal.signal,
+        "initargs": (signal.SIGINT, signal.SIG_DFL),
+    }
+    with ProcessPoolExecutor(workers, **stop_on_ctrl_c) as pool:
+        futures = {pool.submit(_parse_document, key, strategy): key for key in doc_keys}
+        for future in as_completed(futures):
+            try:
+                yield futures[future], future.result()
+            except BrokenProcessPool:
+                unfinished.append(futures[future])
+
+    if unfinished:
+        console.print(
+            f"[yellow]⚠ A worker was killed. Parsing the remaining "
+            f"{len(unfinished)} document(s) one at a time.[/yellow]"
+        )
+    for doc_key in unfinished:
+        with ProcessPoolExecutor(1, **stop_on_ctrl_c) as pool:
+            try:
+                yield doc_key, pool.submit(_parse_document, doc_key, strategy).result()
+            except BrokenProcessPool:
+                error = "worker killed, possibly out of memory"
+                yield doc_key, ParseResult(error=error)
 
 
 # ============================================================================
@@ -179,6 +289,13 @@ def etl_parse(
         "--fast/--accurate",
         help="Use fast parsing (10x faster) vs accurate (hi_res, better for tables/columns)",
     ),
+    workers: int = typer.Option(
+        1,
+        "--workers",
+        "-w",
+        min=1,
+        help="Documents to parse at once. Allow about 1 GB of memory for each, more in accurate mode",
+    ),
 ) -> None:
     """Parse documents into structured JSON with layout metadata.
 
@@ -190,6 +307,7 @@ def etl_parse(
     -------
         greengovrag-cli etl parse --fast
         greengovrag-cli etl parse --accurate
+        greengovrag-cli etl parse --workers 4
 
     """
     adapter = ETLStorageAdapter()
@@ -198,64 +316,37 @@ def etl_parse(
         f"({adapter.provider})...[/bold blue]"
     )
 
-    cli_default = (
-        PDFParserStrategy.FAST if use_fast_strategy else PDFParserStrategy.HI_RES
-    )
-    hierarchical_parser = HierarchicalPDFParser(
-        default_strategy=cli_default,
-        enable_classifier=False,
-    )
+    strategy = PDFParserStrategy.FAST if use_fast_strategy else PDFParserStrategy.HI_RES
     console.print(f"Strategy: {'fast' if use_fast_strategy else 'accurate (hi_res)'}")
 
     doc_keys = adapter.list_inbound_files(extensions=[".pdf", ".html", ".htm"])
     console.print(f"Found {len(doc_keys)} document(s) in inbound/")
 
+    results: Iterator[tuple[str, ParseResult]]
+    if workers == 1:
+        results = ((key, _parse_document(key, strategy)) for key in doc_keys)
+    else:
+        console.print(f"Workers: {workers}")
+        results = _parse_in_parallel(doc_keys, strategy, workers)
+
     parsed_count = 0
     failed: list[str] = []
+    fell_back: list[str] = []
     skipped_count = 0
 
-    for doc_key in doc_keys:
-        stem = Path(doc_key).stem
-        out_key = f"processed/{stem}_parsed.json"
-        processed_meta_key = f"processed/{stem}.metadata.json"
-        meta_key = f"{doc_key}.metadata.json"
-
-        try:
-            # Checkpoint: skip if this version is already parsed
-            source_hash = _source_hash(adapter, meta_key)
-            if _is_up_to_date(adapter, out_key, processed_meta_key, source_hash):
-                skipped_count += 1
-                console.print(f"  ⊘ Skipped: {Path(doc_key).name} (already parsed)")
-                continue
-
-            # Ensure file is local (no-op for local backend, download for cloud)
-            local_path = adapter.ensure_local(doc_key)
-
-            # Load base_metadata from ingestion sidecar
-            base_metadata: dict = {}
-            if adapter.file_exists(meta_key):
-                base_metadata = adapter.read_json(meta_key)
-
-            # Structured parse: PDF → layout-aware, HTML → text wrapper
-            structured_elements = parse_file_structured(
-                str(local_path),
-                base_metadata=base_metadata,
-                pdf_parser=hierarchical_parser,
-            )
-
-            # Write parsed output to storage
-            adapter.write_json(out_key, structured_elements)
-
-            # Written last: it marks the parsed output as complete
-            if base_metadata:
-                adapter.write_json(processed_meta_key, base_metadata)
-
+    for doc_key, (element_count, error, used_fallback) in results:
+        name = Path(doc_key).name
+        if used_fallback:
+            fell_back.append(name)
+        if error is not None:
+            console.print(f"  ✗ Failed to parse {name}: {escape(error)}", style="red")
+            failed.append(name)
+        elif element_count is None:
+            skipped_count += 1
+            console.print(f"  ⊘ Skipped: {name} (already parsed)")
+        else:
             parsed_count += 1
-            n = len(structured_elements)
-            console.print(f"  ✓ Parsed: {Path(doc_key).name} ({n} elements)")
-        except Exception as e:
-            console.print(f"  ✗ Failed to parse {Path(doc_key).name}: {e}", style="red")
-            failed.append(Path(doc_key).name)
+            console.print(f"  ✓ Parsed: {name} ({element_count} elements)")
 
     console.print(
         f"[bold green]✓ Parsed {parsed_count} documents to processed/[/bold green]",
@@ -263,6 +354,11 @@ def etl_parse(
     if skipped_count > 0:
         console.print(
             f"[dim]Checkpoint: Skipped {skipped_count} already-parsed files[/dim]"
+        )
+    if fell_back:
+        console.print(
+            f"[yellow]⚠ {len(fell_back)} document(s) read by the simpler parser, to be "
+            f"tried again next time: {', '.join(fell_back)}[/yellow]"
         )
     _exit_if_failed(failed)
 
@@ -348,7 +444,7 @@ def etl_chunk(
 
         try:
             if effective_mode == "delta" and _is_up_to_date(
-                adapter, out_key, out_meta_key, _source_hash(adapter, meta_key)
+                adapter, out_key, out_meta_key, _version(adapter, meta_key)
             ):
                 skipped_count += 1
                 console.print(f"  ⊘ Skipped: {Path(parsed_key).name} (already chunked)")

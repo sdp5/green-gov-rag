@@ -16,6 +16,7 @@ from typing import Optional
 
 import typer
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from sqlmodel import Session, select
 
@@ -309,7 +310,7 @@ def etl_parse(
     for doc_key, (element_count, error) in results:
         name = Path(doc_key).name
         if error is not None:
-            console.print(f"  ✗ Failed to parse {name}: {error}", style="red")
+            console.print(f"  ✗ Failed to parse {name}: {escape(error)}", style="red")
             failed.append(name)
         elif element_count is None:
             skipped_count += 1

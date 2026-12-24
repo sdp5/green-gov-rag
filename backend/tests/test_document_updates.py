@@ -702,6 +702,18 @@ def test_killed_worker_fails_only_its_own_document(three_documents, monkeypatch)
     assert set(parsed(three_documents)) == {URL_B, URL_C}
 
 
+def test_square_brackets_in_an_error_are_shown(three_documents, monkeypatch):
+    """The console reads [pdf] as styling, which spoiled the install command."""
+
+    def fail():
+        msg = "pip install 'green_gov_rag[pdf]'"
+        raise RuntimeError(msg)
+
+    break_rule_a(monkeypatch, fail)
+    result = CliRunner().invoke(cli.app, ["etl", "parse"])
+    assert "green_gov_rag[pdf]" in result.output
+
+
 def test_workers_must_be_positive():
     """Zero would otherwise mean something different on each machine."""
     result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "0"])

@@ -27,6 +27,7 @@ SHORT_CHUNK = 100  # characters
 MAX_SHORT_CHUNKS = 0.2  # share of chunks
 MIN_CHUNKS_TO_JUDGE_SIZE = 10  # a one-page notice may well have only short ones
 MAX_GAP = 200  # characters between two parts of a fact
+EDGE = 0.12  # share of a page's height that can hold a header, and a footer
 
 
 Words = Annotated[str, Field(min_length=1)]
@@ -77,12 +78,54 @@ def read_pages(path: Path) -> list[str] | None:
     """Return the text of each PDF page, or None for other files.
 
     Uses PyMuPDF rather than the main parser, so that text the parser loses is noticed.
-    Text that PyMuPDF itself can't read isn't.
+    Text that PyMuPDF itself can't read isn't. Leaves out headers and footers, which the
+    parser drops on purpose: lines at the edge of a page, repeated on another page.
     """
     if path.suffix.lower() != ".pdf":
         return None
     with fitz.open(path) as pdf:
-        return [page.get_text() for page in pdf]
+        pages = [_lines(page) for page in pdf]
+    seen: Counter[str] = Counter()
+    for number, page in enumerate(pages):
+        seen.update(
+            {f for line, at_edge in page if at_edge for f in _footers(line, number)}
+        )
+    return [
+        "\n".join(
+            line
+            for line, at_edge in page
+            if not at_edge or all(seen[f] < 2 for f in _footers(line, number))
+        )
+        for number, page in enumerate(pages)
+    ]
+
+
+def _lines(page: fitz.Page) -> list[tuple[str, bool]]:
+    """Return each line of a page, and whether it is where headers and footers are."""
+    height = page.rect.height
+    lines = []
+    for *box, text, _, kind in page.get_text("blocks"):
+        if kind == 0:
+            shown = fitz.Rect(box) * page.rotation_matrix
+            at_edge = shown.y1 < height * EDGE or shown.y0 > height * (1 - EDGE)
+            lines += [(line, at_edge) for line in text.splitlines()]
+    return lines
+
+
+def _footers(line: str, page: int) -> set[str]:
+    """Return forms of a line that are the same on another page if it is a footer.
+
+    One is the line itself. In the others, a number is replaced by its distance from
+    the page, as page numbers rise with the pages. Limits such as 900 mm never count.
+    """
+    # Laws print the page's section at the top, such as [s 13B]
+    line = re.sub(r"\[s \w+\]", "[s]", _normalise(line))
+    if not line or re.search(r"\d\s*(?:%|mm|cm|m|m2|m3|km|ha|metres?)(?!\w)", line):
+        return set()
+    return {line} | {
+        f"{line[: n.start()]}#{int(n[0]) - page}{line[n.end() :]}"
+        for n in re.finditer(r"(?<![\w.,])\d{1,4}(?![\w,]|\.\d)", line)
+    }
 
 
 def check_document(
@@ -211,10 +254,11 @@ def _count_numbers(words: Counter[str]) -> int:
 
 
 def _normalise(text: str) -> str:
-    """Remove differences in spacing, dashes and letter forms."""
+    """Remove differences in spacing, dashes, letter forms and raised numbers (m2)."""
     text = re.sub("\u00ad\\s*|[\u200a-\u200d]", "", text)
     text = re.sub("[\u2010-\u2015\u2212]", "-", unicodedata.normalize("NFKC", text))
-    return " ".join(text.replace("\u2019", "'").lower().split())
+    text = " ".join(text.replace("\u2019", "'").lower().split())
+    return re.sub(r"(?<=\d) ?m ?([23])\b", r"m\1", text)
 
 
 def _pattern(words: str) -> str:

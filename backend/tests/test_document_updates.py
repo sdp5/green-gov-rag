@@ -25,12 +25,11 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from qdrant_client import QdrantClient
 from sqlmodel import Session, SQLModel, create_engine, select
 from typer.testing import CliRunner
-from unstructured.documents.elements import Text
 
 from green_gov_rag import cli
 from green_gov_rag.config import settings
 from green_gov_rag.etl import db_writer
-from green_gov_rag.etl.parsers import unstructured_parser
+from green_gov_rag.etl.parsers import docling_parser, layout_parser
 from green_gov_rag.etl.sources.factory import DocumentSourceFactory
 from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
 from green_gov_rag.models import Chunk, DocumentFile
@@ -108,7 +107,7 @@ class FakeSite:
         """Answer a GET request."""
         if url.startswith(REGISTER_API):
             return self._register_response(url, params["$filter"])
-        if url not in self.pages:  # includes analytics sent by `unstructured`
+        if url not in self.pages:
             return self._response(url, 404)
         self.downloads += 1
         return self._response(url, 200, self.pages[url])
@@ -771,75 +770,64 @@ def one_pdf(pipeline):
 
 
 @pytest.fixture()
-def modes(monkeypatch):
-    """Replace the main PDF parser, and list the modes it was asked for."""
-    used = []
+def docling(monkeypatch):
+    """Replace Docling, whose models are a large download. Lists what it read."""
+    read = []
 
-    def partition(*_, strategy, extract_images_in_pdf, **__):
-        mode = strategy + " with images" * extract_images_in_pdf
-        used.append(mode)
-        return [Text(f"Read in {mode} mode.")]
+    def parse(_, path, metadata):
+        read.append(Path(path).name)
+        return [
+            {
+                "content": f"Docling: {page.get_text()}",
+                "metadata": {
+                    **metadata,
+                    "page_number": number,
+                    "page_range": [number, number],
+                },
+            }
+            for number, page in enumerate(fitz.open(path), 1)
+            if page.get_text().strip()
+        ]
 
-    monkeypatch.setattr(unstructured_parser, "partition_pdf", partition)
-    return used
-
-
-def set_strategy(pipeline, strategy: str | None) -> None:
-    """Change the document's `parsing_strategy`, or remove it."""
-    setting = {"parsing_strategy": strategy} if strategy else {}
-    pipeline.configure(entry(URL_PDF, **setting))
-    pipeline.run(
-        "etl", "ingest", "--config", str(pipeline.config), "--refresh-metadata"
-    )
-
-
-@pytest.mark.parametrize(
-    ("strategy", "options", "expected"),
-    [
-        (None, ("--fast", "--accurate"), ["fast", "hi_res"]),
-        (None, ("--accurate", "--fast"), ["hi_res", "fast"]),
-        ("auto", ("--fast", "--accurate"), ["fast", "hi_res"]),
-        ("misspelt", ("--fast", "--accurate"), ["fast", "hi_res"]),
-        ("fast", ("--fast", "--accurate"), ["fast"]),
-        ("HI_RES", ("--fast", "--accurate"), ["hi_res"]),
-    ],
-)
-def test_parse_again_only_in_another_mode(one_pdf, modes, strategy, options, expected):
-    """The config wins over the option, unless it leaves the choice open."""
-    set_strategy(one_pdf, strategy)
-    for option in options:
-        one_pdf.run("etl", "parse", option)
-    assert modes == expected
-    assert "Skipped 1" in one_pdf.run("etl", "parse", options[-1])
-    assert modes == expected
+    monkeypatch.setattr(docling_parser.DoclingPDFParser, "parse_with_structure", parse)
+    return read
 
 
-@pytest.mark.parametrize(
-    ("before", "after", "expected"),
-    [
-        (None, "hi_res", "hi_res"),
-        ("hi_res", "fast", "fast"),
-        ("hi_res", None, "fast"),
-        ("hi_res", "hi_res_vision", "hi_res with images"),
-    ],
-)
-def test_a_new_parsing_strategy_reaches_the_chunks(
-    one_pdf, modes, before, after, expected
-):
-    """The file is the same, so its hash alone can't show the change."""
-    for strategy in (before, after):
-        set_strategy(one_pdf, strategy)
-        one_pdf.run("etl", "parse")
-        one_pdf.run("etl", "chunk")
-    [key] = one_pdf.adapter.list_files_by_prefix("chunks/", suffix="_chunks.json")
-    [chunk] = one_pdf.adapter.read_json(key)
-    assert chunk["content"] == f"Read in {expected} mode."
+def test_a_new_parser_reads_every_pdf_again(one_pdf, docling, monkeypatch):
+    """Documents read by an older parser would otherwise keep its mistakes."""
+    one_pdf.run("etl", "parse")
+    one_pdf.run("etl", "chunk")
+    assert "Skipped 1" in one_pdf.run("etl", "parse")
+    assert len(docling) == 1
+
+    monkeypatch.setattr(layout_parser, "PDF_PARSER_VERSION", "newer")
+    one_pdf.run("etl", "parse")
+    assert len(docling) == 2
+    assert "Chunked 1 documents" in one_pdf.run("etl", "chunk")
+
+
+@pytest.mark.parametrize("setting", [None, "3"])
+def test_workers_share_the_processors(monkeypatch, setting):
+    """Docling takes four threads each, so several workers would compete."""
+    monkeypatch.setattr(os, "cpu_count", lambda: 8)
+    monkeypatch.delenv("DOCLING_NUM_THREADS", raising=False)
+    if setting:
+        monkeypatch.setenv("DOCLING_NUM_THREADS", setting)
+
+    def report_threads():
+        raise RuntimeError(os.environ["DOCLING_NUM_THREADS"])
+
+    monkeypatch.setattr(cli, "ETLStorageAdapter", report_threads)
+    for workers, share in ((2, "4"), (8, "1"), (16, "1")):
+        [(_, result)] = cli._parse_in_parallel(["a.pdf"], workers)
+        assert result.error == (setting or share)
+    assert os.environ.get("DOCLING_NUM_THREADS") == setting
 
 
 @pytest.mark.parametrize("workers", ["1", "2"])
-@pytest.mark.parametrize("error", [MemoryError(), OSError("no OCR")], ids=repr)
+@pytest.mark.parametrize("error", [MemoryError(), OSError("no models")], ids=repr)
 def test_the_simpler_parser_is_only_a_stopgap(
-    one_pdf, modes, monkeypatch, workers, error
+    one_pdf, docling, monkeypatch, workers, error
 ):
     """After a passing problem, the next run must use the main parser."""
 
@@ -847,17 +835,17 @@ def test_the_simpler_parser_is_only_a_stopgap(
         raise error
 
     with monkeypatch.context() as patched:
-        patched.setattr(unstructured_parser, "partition_pdf", fail)
+        patched.setattr(docling_parser.DoclingPDFParser, "parse_with_structure", fail)
         output = one_pdf.run("etl", "parse", "--workers", workers)
     assert "1 document(s) read by the simpler parser" in output
     assert "simpler parser." in parsed(one_pdf)[URL_PDF][0]["content"]
 
     assert "simpler" not in one_pdf.run("etl", "parse", "--workers", workers)
-    assert parsed(one_pdf)[URL_PDF][0]["content"] == "Read in fast mode."
+    assert parsed(one_pdf)[URL_PDF][0]["content"].startswith("Docling: ")
 
 
 @pytest.mark.parametrize("unsaved", ["_parsed.json", ".metadata.json"])
-def test_output_that_was_not_saved_is_a_failure(one_pdf, modes, monkeypatch, unsaved):
+def test_output_that_was_not_saved_is_a_failure(one_pdf, docling, monkeypatch, unsaved):
     """Some storage errors have no message, and nothing may look finished."""
     write_json = ETLStorageAdapter.write_json
 
@@ -887,13 +875,13 @@ def test_ctrl_c_stops_the_workers(tmp_path, workers):
 import time
 from green_gov_rag import cli
 
-def parse(key, _):
+def parse(key):
     with open({str(log)!r}, "a") as file:
         print(key, file=file)
     time.sleep(1)
 
 cli._parse_document = parse
-list(cli._parse_in_parallel([str(n) for n in range(20)], None, {workers}))
+list(cli._parse_in_parallel([str(n) for n in range(20)], {workers}))
 """
     process = subprocess.Popen(  # noqa: S603
         [sys.executable, "-c", script],
@@ -1162,7 +1150,7 @@ def test_check_carries_on_after_an_error(three_documents, check, monkeypatch):
     assert len(calls) == 3
 
 
-def test_check_reads_a_pdf_page_by_page(pipeline, tmp_path):
+def test_check_reads_a_pdf_page_by_page(pipeline, docling, tmp_path):
     """The page checks only run on PDFs, so web pages can't test them."""
     url = "https://example.gov.au/plan.pdf"
     pipeline.site.pages = {url: pdf("Rule A.", "", "Rule C.")}
@@ -1188,7 +1176,7 @@ def test_check_reads_a_pdf_page_by_page(pipeline, tmp_path):
     assert report.pop("sha256") == hashlib.sha256(pipeline.site.pages[url]).hexdigest()
     assert report == {
         "metrics": {
-            "chunks": 2,
+            "chunks": 1,
             "short_chunks": 1.0,
             "pages": 3,
             "text_kept": 1.0,
@@ -1199,3 +1187,41 @@ def test_check_reads_a_pdf_page_by_page(pipeline, tmp_path):
         "problems": [],
         "warnings": ["no text on page 2"],
     }
+
+
+@pytest.mark.parametrize(
+    ("parsed_as", "warning"),
+    [("pymupdf", "simpler parser"), ("docling-0", "older parser")],
+)
+def test_check_says_when_a_document_should_be_parsed_again(
+    one_pdf, docling, monkeypatch, tmp_path, parsed_as, warning
+):
+    """The parse only says so once, and its text may still pass every check."""
+    path = tmp_path / "facts.yml"
+    path.write_text(
+        yaml.safe_dump([{"url": URL_B, "facts": [{"page": 1, "row": ["Rule B"]}]}])
+    )
+    with monkeypatch.context() as patched:
+        patched.setattr(layout_parser, "PDF_PARSER_VERSION", parsed_as)
+        one_pdf.run("etl", "parse")
+    one_pdf.run("etl", "chunk")
+    assert warning in one_pdf.run("etl", "check", "--facts", str(path))
+
+    one_pdf.run("etl", "parse")
+    one_pdf.run("etl", "chunk")
+    assert "parser" not in one_pdf.run("etl", "check", "--facts", str(path))
+
+
+def test_another_chunk_size_or_chunker_makes_new_chunks(three_documents, monkeypatch):
+    """Web pages are the same file and parser, and would keep their old chunks."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    assert "Chunked 0 documents" in three_documents.run("etl", "chunk")
+    for option in (
+        ("--chunk-size", "500"),
+        ("--chunk-size", "500", "--chunk-overlap", "9"),
+    ):
+        assert "Chunked 3 documents" in three_documents.run("etl", "chunk", *option)
+    monkeypatch.setattr(cli, "CHUNKER_VERSION", "newer")
+    assert "Chunked 3 documents" in three_documents.run("etl", "chunk", *option)
+    assert "Chunked 0 documents" in three_documents.run("etl", "chunk", *option)

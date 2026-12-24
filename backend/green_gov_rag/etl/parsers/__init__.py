@@ -67,7 +67,7 @@ def parse_file_structured(
 ) -> list[dict[str, Any]]:
     """Parse a document into structured elements with metadata.
 
-    For PDFs, uses HierarchicalPDFParser (Unstructured.io / PyMuPDF) to
+    For PDFs, uses HierarchicalPDFParser (Docling, or PyMuPDF as a backup) to
     extract page numbers, section hierarchy, clause references, etc.
     For HTML, extracts text via BeautifulSoup.
 

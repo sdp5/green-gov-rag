@@ -75,10 +75,10 @@ GreenGovRAG incorporates open-source software licensed under various terms:
 
 ### PDF Processing
 
-#### LLMSherpa
-- **License**: Apache License 2.0
-- **Project**: https://github.com/nlmatics/llmsherpa
-- **Used for**: Hierarchical PDF parsing
+#### Docling
+- **License**: MIT License
+- **Project**: https://github.com/docling-project/docling
+- **Used for**: PDF layout and table parsing
 
 #### PyPDF2
 - **License**: BSD 3-Clause License

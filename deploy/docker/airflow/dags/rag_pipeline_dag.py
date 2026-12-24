@@ -5,7 +5,7 @@ Designed to run in Docker environment with all dependencies installed.
 
 Pipeline Flow:
 1. Ingest: Download documents from configured sources
-2. Parse: Extract text from PDFs using Unstructured.io
+2. Parse: Extract text from PDFs using Docling
 3. Chunk: Split documents into semantic chunks
 4. Load: Save chunks to PostgreSQL database
 5. Index: Build vector store for similarity search
@@ -52,11 +52,7 @@ with DAG(
     chunk_task = BashOperator(
         task_id='chunk_documents',
         trigger_rule='all_done',
-        bash_command=(
-            'greengovrag-cli etl chunk '
-            '--chunk-size 1000 '
-            '--chunk-overlap 100'
-        ),
+        bash_command='greengovrag-cli etl chunk',
     )
 
     # Task 4: Load chunks to database

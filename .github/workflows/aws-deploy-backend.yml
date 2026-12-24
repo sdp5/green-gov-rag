@@ -76,6 +76,17 @@ jobs:
             --push \
             .
 
+          # The ETL task has its own image, with the PDF parser and its models
+          docker buildx build \
+            --platform linux/amd64 \
+            --build-arg VERSION=${{ steps.version.outputs.VERSION }} \
+            --build-arg INSTALL_ETL=true \
+            -t $ECR_REGISTRY/${{ vars.ECR_REPOSITORY }}:etl-$IMAGE_TAG \
+            -t $ECR_REGISTRY/${{ vars.ECR_REPOSITORY }}:etl-latest \
+            -f deploy/docker/backend.Dockerfile \
+            --push \
+            .
+
           echo "image=$ECR_REGISTRY/${{ vars.ECR_REPOSITORY }}:$IMAGE_TAG" >> $GITHUB_OUTPUT
 
       - name: Install AWS CDK

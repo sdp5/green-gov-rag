@@ -48,23 +48,16 @@ jobs:
       - name: Run ETL via ECS Task
         id: run-etl
         run: |
-          # Get cluster and service names from CloudFormation stack outputs
+          # Get cluster and ETL task from CloudFormation stack outputs
           CLUSTER=$(aws cloudformation describe-stacks \
             --stack-name GreenGovRAGStack \
             --query 'Stacks[0].Outputs[?OutputKey==`ClusterName`].OutputValue' \
             --output text)
 
-          SERVICE_NAME=$(aws cloudformation describe-stacks \
+          TASK_DEFINITION=$(aws cloudformation describe-stacks \
             --stack-name GreenGovRAGStack \
-            --query 'Stacks[0].Outputs[?OutputKey==`BackendServiceName`].OutputValue' \
+            --query 'Stacks[0].Outputs[?OutputKey==`EtlTaskDefinition`].OutputValue' \
             --output text)
-
-          # Get task definition family from the service
-          TASK_FAMILY=$(aws ecs describe-services \
-            --cluster "$CLUSTER" \
-            --services "$SERVICE_NAME" \
-            --query 'services[0].taskDefinition' \
-            --output text | cut -d'/' -f2 | cut -d':' -f1)
 
           # Get subnet and security group from CloudFormation outputs
           SUBNET_IDS=$(aws cloudformation describe-stacks \
@@ -93,18 +86,15 @@ jobs:
 
           # Run ETL task (full pipeline: ingest → parse → chunk → index)
           # Every stage reads and writes S3 directly
-          # ETL-specific resources: 2 vCPU / 8GB RAM for embedding generation
           TASK_ARN=$(aws ecs run-task \
             --cluster $CLUSTER \
-            --task-definition $TASK_FAMILY \
+            --task-definition $TASK_DEFINITION \
             --launch-type FARGATE \
             --platform-version LATEST \
             --network-configuration "awsvpcConfiguration={subnets=[$SUBNET],securityGroups=[$SG],assignPublicIp=ENABLED}" \
             --overrides "{
-              \"cpu\": \"2048\",
-              \"memory\": \"8192\",
               \"containerOverrides\": [{
-                \"name\": \"backend\",
+                \"name\": \"etl\",
                 \"environment\": [
                   {\"name\": \"CLOUD_PROVIDER\", \"value\": \"aws\"},
                   {\"name\": \"AWS_REGION\", \"value\": \"${{ vars.AWS_REGION }}\"},
@@ -115,7 +105,7 @@ jobs:
                 ],
                 \"command\": [
                   \"sh\", \"-c\",
-                  \"s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse --accurate || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 --mode auto || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --batch-size 100 --mode auto || s=1; exit \$s\"
+                  \"s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk --mode auto || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --batch-size 100 --mode auto || s=1; exit \$s\"
                 ]
               }]
             }" \

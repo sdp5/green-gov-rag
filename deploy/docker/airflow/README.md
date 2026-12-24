@@ -11,7 +11,7 @@ All DAGs use `greengovrag-cli` commands via BashOperator to ensure consistency b
 ### `greengovrag_etl_pipeline`
 Complete ETL pipeline that runs daily at midnight:
 1. **Ingest**: Download documents from configured sources
-2. **Parse**: Extract text from PDFs using Unstructured.io
+2. **Parse**: Extract text from PDFs using Docling
 3. **Chunk**: Split documents into semantic chunks
 4. **Load**: Save chunks to PostgreSQL database
 5. **Index**: Build Qdrant vector store embeddings

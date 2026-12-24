@@ -6,7 +6,7 @@ This guide covers developing custom document parsers for GreenGovRAG, including 
 
 - [Parser Architecture](#parser-architecture)
 - [BaseParser Interface](#baseparser-interface)
-- [Unstructured.io Parser Configuration](#unstructuredio-parser-configuration)
+- [Built-in PDF Parser](#built-in-pdf-parser)
 - [Custom PDF Parser Example](#custom-pdf-parser-example)
 - [HTML Parser Example](#html-parser-example)
 - [Layout-Aware Parsing](#layout-aware-parsing)
@@ -24,18 +24,16 @@ This guide covers developing custom document parsers for GreenGovRAG, including 
 ```mermaid
 graph TB
     BASE[BaseParser<br/>Abstract Interface]
-    UNSTRUCTURED[UnstructuredPDFParser<br/>Advanced Layout Analysis]
-    LAYOUT[LayoutPDFParser<br/>Hierarchical Sections]
+    PDF[HierarchicalPDFParser<br/>Docling, PyMuPDF as backup]
     HTML[HTMLParser<br/>Web Content]
     CUSTOM[Your Custom Parser<br/>Domain-Specific Logic]
 
-    BASE --> UNSTRUCTURED
-    BASE --> LAYOUT
+    BASE --> PDF
     BASE --> HTML
     BASE --> CUSTOM
 
     style BASE fill:#4CAF50
-    style UNSTRUCTURED fill:#FF9800
+    style PDF fill:#FF9800
     style CUSTOM fill:#2196F3
 ```
 
@@ -43,8 +41,7 @@ graph TB
 
 | Parser | Use Case | Strengths | File Type |
 |--------|----------|-----------|-----------|
-| `UnstructuredPDFParser` | Complex PDFs with tables, headers | Best layout detection, table extraction | PDF |
-| `LayoutPDFParser` | Hierarchical documents (legislation) | Section hierarchy extraction | PDF |
+| `HierarchicalPDFParser` | Any PDF, such as legislation and council plans | Sections, tables, page numbers | PDF |
 | `HTMLParser` | Web-based regulations | Clean HTML parsing, link extraction | HTML, XML |
 
 ---
@@ -96,97 +93,22 @@ class BaseParser(ABC):
 
 ---
 
-## Unstructured.io Parser Configuration
-
-**Module**: `/backend/green_gov_rag/etl/parsers/unstructured_parser.py`
-
-### 1. Installation
+## Built-in PDF Parser
 
 ```bash
-# Install Unstructured.io with PDF support
-pip install "unstructured[pdf]==0.10.30"
-
-# Install Tesseract OCR (optional, for scanned PDFs)
-sudo apt-get install tesseract-ocr
+pip install -e ".[pdf]"
 ```
-
-### 2. Basic Configuration
 
 ```python
-from green_gov_rag.etl.parsers.unstructured_parser import UnstructuredPDFParser
+from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
 
-# Hi-res parsing (best quality, slower)
-parser = UnstructuredPDFParser(strategy="hi_res")
-chunks = parser.parse_with_structure("document.pdf")
-
-# Fast parsing (quick, less accurate)
-parser = UnstructuredPDFParser(strategy="fast")
-chunks = parser.parse_with_structure("document.pdf")
-
-# Auto parsing (adaptive strategy)
-parser = UnstructuredPDFParser(strategy="auto")
-chunks = parser.parse_with_structure("document.pdf")
+parser = HierarchicalPDFParser()
+elements = parser.parse_with_structure("document.pdf", {"title": "Development plan"})
 ```
 
-### 3. Advanced Options
-
-```python
-from unstructured.partition.pdf import partition_pdf
-
-# Full configuration
-elements = partition_pdf(
-    "document.pdf",
-    # Parsing strategy
-    strategy="hi_res",              # or "fast", "auto"
-
-    # Table extraction
-    infer_table_structure=True,     # Extract table structure
-    extract_images_in_pdf=False,    # Skip images (faster)
-
-    # OCR configuration
-    ocr_languages="eng",            # Language for OCR
-    extract_image_block_to_payload=False,
-
-    # Page tracking
-    include_page_breaks=True,       # Track page numbers
-
-    # Chunking
-    max_characters=1000,            # Max chunk size
-    new_after_n_chars=800,          # Split at this length
-    combine_text_under_n_chars=50   # Combine small chunks
-)
-```
-
-### 4. Parsing Strategies Explained
-
-**Hi-Res Strategy**:
-```python
-# Best for: Complex layouts, tables, multi-column documents
-# Speed: ~5-10 seconds per page
-# Accuracy: Highest
-# Resource usage: High (uses vision models internally)
-
-parser = UnstructuredPDFParser(strategy="hi_res")
-```
-
-**Fast Strategy**:
-```python
-# Best for: Simple text-heavy PDFs, quick processing
-# Speed: ~0.5 seconds per page
-# Accuracy: Good for text, may miss complex layouts
-# Resource usage: Low
-
-parser = UnstructuredPDFParser(strategy="fast")
-```
-
-**Auto Strategy**:
-```python
-# Best for: Mixed document types, unknown complexity
-# Speed: Varies based on detected complexity
-# Accuracy: Adaptive
-
-parser = UnstructuredPDFParser(strategy="auto")
-```
+It has no modes or settings. See
+[PDF Parsing with Docling](architecture/etl-pipeline.md#pdf-parsing-with-docling) for what it
+returns.
 
 ---
 
@@ -601,20 +523,20 @@ class AdvancedTableParser:
 ```python
 import pytest
 from pathlib import Path
-from green_gov_rag.etl.parsers.unstructured_parser import UnstructuredPDFParser
+from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
 
-def test_unstructured_parser_basic():
+def test_pdf_parser_basic():
     """Test basic PDF parsing."""
-    parser = UnstructuredPDFParser(strategy="fast")
+    parser = HierarchicalPDFParser()
     chunks = parser.parse_with_structure("tests/fixtures/sample.pdf")
 
     assert len(chunks) > 0
     assert all("content" in chunk for chunk in chunks)
     assert all("metadata" in chunk for chunk in chunks)
 
-def test_unstructured_parser_sections():
+def test_pdf_parser_sections():
     """Test section hierarchy extraction."""
-    parser = UnstructuredPDFParser(strategy="hi_res")
+    parser = HierarchicalPDFParser()
     chunks = parser.parse_with_structure("tests/fixtures/legislation.pdf")
 
     # Check section hierarchy
@@ -644,9 +566,9 @@ def test_custom_parser():
 def test_parser_integration():
     """Test parser with full ETL pipeline."""
     from green_gov_rag.etl.pipeline import EnhancedETLPipeline
-    from green_gov_rag.etl.parsers.unstructured_parser import UnstructuredPDFParser
+    from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
 
-    parser = UnstructuredPDFParser(strategy="hi_res")
+    parser = HierarchicalPDFParser()
     chunks = parser.parse_with_structure("tests/fixtures/sample.pdf")
 
     # Test with chunker
@@ -654,7 +576,7 @@ def test_parser_integration():
     chunker = TextChunker(chunk_size=500, chunk_overlap=100)
 
     chunked = chunker.chunk_with_hierarchy(chunks)
-    assert len(chunked) >= len(chunks)  # Should create more chunks
+    assert chunked  # short elements are joined, long ones split
 
     # Test with embeddings
     from green_gov_rag.rag.embeddings import ChunkEmbedder
@@ -673,29 +595,12 @@ def test_parser_integration():
 
 ```python
 def parse_with_fallback(file_path: str) -> list[dict]:
-    """Parse with fallback to simpler parser on error."""
+    """Use a simpler parser if yours fails, and say so."""
     try:
-        # Try advanced parser first
-        parser = UnstructuredPDFParser(strategy="hi_res")
-        return parser.parse_with_structure(file_path)
+        return RegulatoryPDFParser().parse(file_path)
     except Exception as e:
-        logger.warning(f"Hi-res parsing failed: {e}")
-
-        try:
-            # Fallback to fast parser
-            parser = UnstructuredPDFParser(strategy="fast")
-            return parser.parse_with_structure(file_path)
-        except Exception as e:
-            logger.warning(f"Fast parsing failed: {e}")
-
-            # Final fallback: simple PyPDF
-            from langchain_community.document_loaders import PyPDFLoader
-            loader = PyPDFLoader(file_path)
-            pages = loader.load()
-            return [
-                {"content": p.page_content, "metadata": p.metadata}
-                for p in pages
-            ]
+        logger.warning(f"{file_path}: using the simpler parser: {e}")
+        return SimplePDFParser().parse(file_path)
 ```
 
 ### 2. Metadata Consistency

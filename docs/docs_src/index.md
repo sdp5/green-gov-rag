@@ -178,7 +178,7 @@ Quick lookup documentation:
 **ETL:**
 - Airflow (local dev)
 - GitHub Actions (production)
-- Unstructured.io for PDF parsing
+- Docling for PDF parsing
 
 **Cloud:**
 - AWS (ECS Fargate, S3, RDS)

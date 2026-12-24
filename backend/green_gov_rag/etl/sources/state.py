@@ -126,7 +126,7 @@ class StateLegislationSource(DocumentSource):
             "source_url": self.config.get("source_url"),
         }
 
-        # esg_metadata, spatial_metadata and parsing_strategy, if configured
+        # esg_metadata and spatial_metadata, if configured
         metadata.update(self._extract_structured_metadata())
 
         return metadata

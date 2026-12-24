@@ -205,6 +205,7 @@ CLAUDE.md
 data/processed/
 data/raw/
 backend/data/
+backend/evals/results/
 backend/logs/
 
 # Node

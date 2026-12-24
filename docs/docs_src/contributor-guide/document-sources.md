@@ -28,6 +28,15 @@ Documents are configured in `backend/configs/documents_config.yml`. Each entry r
 **Optional fields:**
 
 - `topics` - Every topic the document has rules on, from the list on the question page: `climate`, `emissions`, `biodiversity`, `planning`, `water`, `heritage`, `vegetation`, `development`. Be generous: a topic left out hides the document from people who pick it. Without this field, the document is found under every topic
+- `file_topics` - Topics of single files, when an entry holds files on different things. Each link must also be in `download_urls`. Files not listed use the entry's `topics`:
+
+    ```yaml
+    topics: [climate, emissions, planning, heritage, development]
+    file_topics:
+      "https://example.gov.au/climate-act.pdf": [climate, emissions]
+      "https://example.gov.au/heritage-act.pdf": [planning, heritage, development]
+    ```
+
 - `source_url` - Official webpage for the document
 - `download_urls` - Array of direct download links
 - `esg_metadata` - ESG/emissions metadata (see below)

@@ -198,9 +198,11 @@ class GenericDocumentSource(DocumentSource):
         """Get metadata.
 
         Returns:
-            Full configuration as metadata
+            Full configuration as metadata, with the topics each file has left out
         """
-        return {**self.config, **self._extract_structured_metadata()}
+        metadata = {**self.config, **self._extract_structured_metadata()}
+        metadata.pop("file_topics", None)
+        return metadata
 
     def get_source_type(self) -> str:
         """Get source type identifier.

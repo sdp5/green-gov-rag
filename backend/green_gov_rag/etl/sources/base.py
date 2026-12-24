@@ -133,6 +133,18 @@ class DocumentSource(ABC):
 
         return metadata
 
+    def get_file_topics(self, url: str) -> list[str]:
+        """Return the topics of one file.
+
+        Args:
+            url: One of the entry's download_urls
+
+        Returns:
+            Its own topics if "file_topics" in the config has any, or the entry's
+        """
+        own = self.config.get("file_topics") or {}
+        return own.get(url) or self._extract_structured_metadata()["topics"]
+
     @abstractmethod
     def get_document_id(self, url: str) -> str:
         """Generate unique document ID for delta indexing.
@@ -199,6 +211,7 @@ class DocumentSource(ABC):
             "source_url",
             "download_urls",
             "topics",
+            "file_topics",
             "region",
             "sovereign",
             "esg_metadata",
@@ -238,15 +251,23 @@ class DocumentSource(ABC):
         return errors
 
     def _validate_topics(self) -> list[str]:
-        """Check that every topic is one the question page offers.
+        """Check that topics are ones the question page offers, on files we have.
 
         Returns:
-            List of error messages for unknown topics
+            List of error messages for unknown topics and links
         """
+        file_topics = self.config.get("file_topics") or {}
+        links = self.config.get("download_urls") or []
+        used = [self.config.get("topics") or [], *file_topics.values()]
         return [
             f"Unknown topic '{topic}', expected one of: {', '.join(TOPICS)}"
-            for topic in self.config.get("topics") or []
+            for topics in used
+            for topic in topics
             if topic not in TOPICS
+        ] + [
+            f"file_topics has a link that isn't in download_urls: {url}"
+            for url in file_topics
+            if url not in links
         ]
 
     def _generate_document_id(self, url: str) -> str:

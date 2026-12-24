@@ -1437,6 +1437,7 @@ def load_chunks() -> None:
                 file_url=source_pdf_url,
                 content_hash=content_hash,
                 file_size_bytes=metadata.get("size_bytes"),
+                file_metadata={"topics": metadata.get("topics")},
                 status="completed",
                 id=file_id,
             )

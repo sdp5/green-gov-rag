@@ -184,6 +184,47 @@ def test_a_topic_finds_all_the_law_on_it(region, topic, law) -> None:
     assert any(title.startswith(law) for title in titles)
 
 
+@pytest.mark.parametrize(
+    ("title", "link", "topics"),
+    [
+        (
+            "SA Climate Change and Heritage",
+            "climate%20change",
+            ["climate", "emissions"],
+        ),
+        (
+            "SA Climate Change",
+            "heritage%20places",
+            ["planning", "heritage", "development"],
+        ),
+        ("SA Climate Change", "not-listed", None),
+    ],
+)
+def test_each_law_in_a_mixed_entry_has_its_own_topics(title, link, topics) -> None:
+    entry = next(d for d in CONFIG["documents"] if d["title"].startswith(title))
+    url = next((u for u in entry["download_urls"] if link in u), "not-listed")
+    source = DocumentSourceFactory().create_source(entry)
+    assert source.get_file_topics(url) == (topics or entry["topics"])
+
+
+@pytest.mark.parametrize("entry", CONFIG["documents"], ids=lambda d: d["title"])
+def test_every_entry_is_valid(entry) -> None:
+    result = DocumentSourceFactory().create_source(entry).validate()
+    assert result.errors == []
+
+
+@pytest.mark.parametrize(
+    ("file_topics", "says"),
+    [({"https://other.gov.au/a.pdf": ["water"]}, "other.gov.au"), (None, "watr")],
+)
+def test_a_wrong_file_topic_is_reported(file_topics, says) -> None:
+    entry = dict(CONFIG["documents"][0])
+    entry["file_topics"] = file_topics or {entry["download_urls"][0]: ["watr"]}
+    result = DocumentSourceFactory().create_source(entry).validate()
+    assert not result.is_valid
+    assert says in result.errors[0]
+
+
 def test_a_misspelt_topic_is_reported() -> None:
     entry = {**CONFIG["documents"][0], "topics": ["planing"]}
     result = DocumentSourceFactory().create_source(entry).validate()

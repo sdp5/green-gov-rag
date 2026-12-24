@@ -438,6 +438,39 @@ def test_failed_update_keeps_the_stored_copy(pipeline):
     assert pipeline.rows(DocumentFile)[0].content_hash == good_hash
 
 
+def test_each_file_keeps_its_own_topics(pipeline):
+    """Files of one entry can be about different things, in search and on the page."""
+    pipeline.site.pages = {URL_A: page("Heritage."), URL_B: page("Climate.")}
+    pipeline.site.publish("2025-01-01", "Old clause.")
+    topics = {URL_A: ["heritage"], ACT: ["water"]}
+    pipeline.configure(
+        entry(
+            URL_A,
+            download_urls=[URL_A, URL_B, ACT],
+            topics=["climate"],
+            file_topics=topics,
+        )
+    )
+    expected = {
+        _document_id(URL_A): ["heritage"],
+        _document_id(URL_B): ["climate"],
+        _document_id(ACT): ["water"],
+    }
+
+    pipeline.ingest()
+    saved = {f.id: f.file_metadata for f in pipeline.rows(DocumentFile)}
+    assert saved == {name: {"topics": found} for name, found in expected.items()}
+
+    pipeline.load()
+    pipeline.index()
+    saved = {f.id: f.file_metadata for f in pipeline.rows(DocumentFile)}
+    assert saved == {name: {"topics": found} for name, found in expected.items()}
+    searched = {
+        p["metadata"]["file_id"]: p["metadata"]["topics"] for p in pipeline.points()
+    }
+    assert searched == expected
+
+
 # --- Current federal legislation -------------------------------------------
 
 

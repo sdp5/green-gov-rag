@@ -74,7 +74,7 @@ curl http://localhost:8000/api/health
 
 **Using CLI**:
 ```bash
-docker-compose exec backend sh -c "
+docker-compose run --rm etl sh -c "
   greengovrag-cli etl ingest &&
   greengovrag-cli etl parse &&
   greengovrag-cli etl chunk &&
@@ -313,7 +313,7 @@ docker-compose exec airflow-scheduler airflow dags list
 **Solution**: Run ETL pipeline:
 
 ```bash
-docker-compose exec backend sh -c "
+docker-compose run --rm etl sh -c "
   greengovrag-cli etl ingest &&
   greengovrag-cli etl parse &&
   greengovrag-cli etl chunk &&

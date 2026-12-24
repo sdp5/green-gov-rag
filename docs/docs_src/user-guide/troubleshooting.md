@@ -257,6 +257,23 @@ requests.exceptions.HTTPError: 404 Client Error
      enabled: false  # Temporarily disable
    ```
 
+### PDF Parser Can't Load
+
+**Symptoms**:
+```
+PDF parser can't load (No module named 'pdfminer')
+```
+
+**Cause**: The PDF packages aren't installed. The backend image leaves them out.
+
+**Solution**:
+```bash
+pip install -e ".[pdf]"                                    # on your computer
+docker-compose run --rm etl greengovrag-cli etl parse      # in Docker
+```
+
+Accurate mode also needs the system packages `tesseract-ocr` and `poppler-utils`.
+
 ### PDF Parsing Errors
 
 **Symptoms**:

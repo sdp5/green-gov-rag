@@ -352,7 +352,7 @@ greengovrag-cli db load-chunks
 greengovrag-cli rag index --vector-store faiss
 
 # Using Docker
-docker-compose exec backend sh -c "
+docker-compose run --rm etl sh -c "
   greengovrag-cli etl ingest &&
   greengovrag-cli etl parse &&
   greengovrag-cli etl chunk &&

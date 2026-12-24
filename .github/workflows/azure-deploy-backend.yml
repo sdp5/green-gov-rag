@@ -6,6 +6,7 @@ on:
     paths:
       - 'backend/**'
       - 'deploy/docker/backend.Dockerfile'
+      - 'deploy/docker/download_pdf_models.py'
       - 'deploy/azure/**'
       - '.github/workflows/azure-deploy-backend.yml'
   workflow_dispatch:
@@ -46,7 +47,19 @@ jobs:
           docker push $ACR_NAME.azurecr.io/greengovrag-backend:$IMAGE_TAG
           docker push $ACR_NAME.azurecr.io/greengovrag-backend:latest
 
+          # The ETL job has its own image, with the PDF parsers and their models
+          docker build \
+            --build-arg INSTALL_ETL=true \
+            -t $ACR_NAME.azurecr.io/greengovrag-etl:$IMAGE_TAG \
+            -t $ACR_NAME.azurecr.io/greengovrag-etl:latest \
+            -f deploy/docker/backend.Dockerfile \
+            .
+
+          docker push $ACR_NAME.azurecr.io/greengovrag-etl:$IMAGE_TAG
+          docker push $ACR_NAME.azurecr.io/greengovrag-etl:latest
+
           echo "image=$ACR_NAME.azurecr.io/greengovrag-backend:$IMAGE_TAG" >> $GITHUB_OUTPUT
+          echo "etl_image=$ACR_NAME.azurecr.io/greengovrag-etl:$IMAGE_TAG" >> $GITHUB_OUTPUT
 
       - name: Get Azure resources
         id: azure-resources
@@ -59,7 +72,13 @@ jobs:
             --query "[?contains(name, 'greengovrag')].name" \
             --output tsv | head -1)
 
+          ETL_JOB=$(az containerapp job list \
+            --resource-group $RESOURCE_GROUP \
+            --query "[?contains(name, 'etl-job')].name" \
+            --output tsv | head -1)
+
           echo "container_app=$CONTAINER_APP" >> $GITHUB_OUTPUT
+          echo "etl_job=$ETL_JOB" >> $GITHUB_OUTPUT
           echo "resource_group=$RESOURCE_GROUP" >> $GITHUB_OUTPUT
 
       - name: Update secrets in Key Vault
@@ -87,6 +106,15 @@ jobs:
             --image ${{ steps.build-image.outputs.image }}
 
           echo "✓ Container App updated with new image"
+
+      - name: Update ETL job with new image
+        run: |
+          az containerapp job update \
+            --name ${{ steps.azure-resources.outputs.etl_job }} \
+            --resource-group ${{ steps.azure-resources.outputs.resource_group }} \
+            --image ${{ steps.build-image.outputs.etl_image }}
+
+          echo "✓ ETL job updated with new image"
 
       - name: Wait for deployment to complete
         run: |

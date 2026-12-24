@@ -5,6 +5,8 @@ ARG VERSION="0.1.0"
 # Set to "true" to install AWS CLI + local embedding deps (sentence-transformers, torch, faiss)
 ARG INSTALL_AWS_CLI="false"
 ARG INSTALL_LOCAL_EMBEDDINGS="false"
+# Set to "true" for the ETL image: PDF parsers with their models, and cloud storage clients
+ARG INSTALL_ETL="false"
 
 # Install system dependencies
 # - gcc, g++, cmake: C/C++ compilers for Python packages with native extensions
@@ -48,6 +50,13 @@ RUN if [ "$INSTALL_AWS_CLI" = "true" ]; then \
         && aws --version; \
     else echo "Skipping AWS CLI install (use --build-arg INSTALL_AWS_CLI=true to include)"; fi
 
+# CPU-only torch, as the default Linux build adds several GB of GPU libraries.
+# Before the code is copied, so that code changes don't download it again.
+RUN if [ "$INSTALL_ETL" = "true" ]; then \
+        pip install --no-cache-dir torch torchvision \
+            --index-url https://download.pytorch.org/whl/cpu; \
+    fi
+
 # Copy backend code
 COPY backend/pyproject.toml backend/ruff.toml ./
 COPY backend/green_gov_rag ./green_gov_rag
@@ -71,11 +80,17 @@ RUN pip install --no-cache-dir --upgrade pip
 # Install Python dependencies
 # Default: production (Azure OpenAI embeddings + Qdrant, no torch/faiss ~1.5GB smaller)
 # With --build-arg INSTALL_LOCAL_EMBEDDINGS=true: includes sentence-transformers, torch, faiss
+# With --build-arg INSTALL_ETL=true: includes the PDF parsers and cloud storage clients
 RUN if [ "$INSTALL_LOCAL_EMBEDDINGS" = "true" ]; then \
         pip install --no-cache-dir -e ".[local]"; \
+    elif [ "$INSTALL_ETL" = "true" ]; then \
+        pip install --no-cache-dir -e ".[pdf,cloud]"; \
     else \
         pip install --no-cache-dir -e .; \
     fi
+
+COPY deploy/docker/download_pdf_models.py /tmp/
+RUN if [ "$INSTALL_ETL" = "true" ]; then python /tmp/download_pdf_models.py; fi
 
 # Expose FastAPI port
 EXPOSE 8000

@@ -6,7 +6,7 @@ export const REGIONS = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'NT', 'ACT'] as 
 
 export const JURISDICTIONS = ['Local', 'State', 'Federal'] as const;
 
-// User-friendly topic names that map to backend TOPIC_MAPPING
+// The same topics, in the same order, as TOPICS in backend/green_gov_rag/types.py
 export const TOPICS = [
   'Climate',
   'Emissions',

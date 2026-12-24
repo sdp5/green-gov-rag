@@ -180,6 +180,7 @@ class GenericDocumentSource(DocumentSource):
 
         errors = self._validate_required_fields()
         errors.extend(self._validate_urls())
+        errors.extend(self._validate_topics())
 
         if errors:
             return ValidationResult.failure(errors)
@@ -199,7 +200,7 @@ class GenericDocumentSource(DocumentSource):
         Returns:
             Full configuration as metadata
         """
-        return dict(self.config)
+        return {**self.config, **self._extract_structured_metadata()}
 
     def get_source_type(self) -> str:
         """Get source type identifier.

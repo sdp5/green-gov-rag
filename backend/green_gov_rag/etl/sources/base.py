@@ -12,6 +12,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
+
+from green_gov_rag.types import TOPICS
 from urllib.parse import unquote, urlparse
 
 
@@ -113,12 +115,13 @@ class DocumentSource(ABC):
         pass
 
     def _extract_structured_metadata(self) -> dict[str, Any]:
-        """Extract esg_metadata and spatial_metadata from config.
+        """Extract topics, esg_metadata and spatial_metadata from config.
 
         Returns:
-            Dictionary with esg_metadata and spatial_metadata keys
+            Dictionary with those keys. A document without topics gets them all, so
+            that picking a topic can't hide it
         """
-        metadata = {}
+        metadata: dict[str, Any] = {"topics": self.config.get("topics") or list(TOPICS)}
 
         # Extract ESG metadata if present
         if "esg_metadata" in self.config:
@@ -195,6 +198,7 @@ class DocumentSource(ABC):
         return [
             "source_url",
             "download_urls",
+            "topics",
             "region",
             "sovereign",
             "esg_metadata",
@@ -232,6 +236,18 @@ class DocumentSource(ABC):
                 errors.append(f"Invalid download URL: {url}")
 
         return errors
+
+    def _validate_topics(self) -> list[str]:
+        """Check that every topic is one the question page offers.
+
+        Returns:
+            List of error messages for unknown topics
+        """
+        return [
+            f"Unknown topic '{topic}', expected one of: {', '.join(TOPICS)}"
+            for topic in self.config.get("topics") or []
+            if topic not in TOPICS
+        ]
 
     def _generate_document_id(self, url: str) -> str:
         """Generate the document ID used by every pipeline stage."""

@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from green_gov_rag.types import TOPIC_MAPPING, AustralianState
+from green_gov_rag.types import AustralianState
 
 # Every council on the map, with its state. Seven names are in two states
 _ON_MAP: dict[str, list[str]] = json.loads(
@@ -72,7 +72,7 @@ def build_filters(
         region: State or territory, short or in full. A council's name also works
         lgas: Council names. They decide the state, whatever the region says
         jurisdiction: Federal, State or Local
-        topics: Topics on the page, or topic codes
+        topics: Topics on the page. A document matches if it has any of them
 
     Returns:
         Filter for a vector store. Every entry must match, a list matches if any of its
@@ -108,12 +108,5 @@ def build_filters(
     if level:
         filters["jurisdiction"] = level
     if topics:
-        codes = [
-            code
-            for topic in topics
-            for code in TOPIC_MAPPING.get(
-                topic.lower(), [topic.lower().replace(" ", "_")]
-            )
-        ]
-        filters["topic"] = list(dict.fromkeys(codes))
+        filters["topics"] = [topic.lower() for topic in topics]
     return filters

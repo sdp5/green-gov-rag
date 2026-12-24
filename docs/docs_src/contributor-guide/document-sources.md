@@ -21,12 +21,13 @@ Documents are configured in `backend/configs/documents_config.yml`. Each entry r
 - `title` - Official document name
 - `jurisdiction` - `federal`, `state`, or `local`
 - `category` - `legislation`, `regulation`, `guideline`, `building`, `environment`, etc.
-- `topic` - Subject area (e.g., `biodiversity`, `emissions_reporting`, `planning`)
+- `topic` - Main subject, used for folders and counts (e.g., `biodiversity`, `emissions_reporting`, `planning`)
 - `region` - Geographic region
 - `sovereign` - Boolean, typically `true` for Australian documents
 
 **Optional fields:**
 
+- `topics` - Every topic the document has rules on, from the list on the question page: `climate`, `emissions`, `biodiversity`, `planning`, `water`, `heritage`, `vegetation`, `development`. Be generous: a topic left out hides the document from people who pick it. Without this field, the document is found under every topic
 - `source_url` - Official webpage for the document
 - `download_urls` - Array of direct download links
 - `esg_metadata` - ESG/emissions metadata (see below)
@@ -48,6 +49,7 @@ GreenGovRAG automatically selects the appropriate plugin based on your metadata:
   jurisdiction: federal
   category: legislation
   topic: biodiversity
+  topics: [biodiversity, planning, water, heritage, vegetation, development]
   region: Australia
   sovereign: true
   spatial_metadata:

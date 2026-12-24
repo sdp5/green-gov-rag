@@ -2,6 +2,7 @@
 
 
 from green_gov_rag.etl.sources.emissions import EmissionsReportingSource
+from green_gov_rag.types import TOPICS
 from green_gov_rag.etl.sources.factory import (
     DocumentSourceFactory,
     GenericDocumentSource,
@@ -181,7 +182,7 @@ class TestGenericDocumentSource:
         config = {"title": "Test", "custom_field": "value"}
         source = GenericDocumentSource(config)
         metadata = source.get_metadata()
-        assert metadata == config
+        assert metadata == {**config, "topics": list(TOPICS)}
 
     def test_get_source_type(self):
         """Test source type is generic."""

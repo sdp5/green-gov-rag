@@ -963,7 +963,9 @@ def test_check_replaces_an_old_report_when_it_cannot_check(three_documents, chec
     assert all(report["problems"] for report in reports(three_documents))
 
 
-@pytest.mark.parametrize("change", [{"title": "Renamed"}, {"region": "NSW"}])
+@pytest.mark.parametrize(
+    "change", [{"title": "Renamed"}, {"region": "NSW"}, {"topics": ["water"]}]
+)
 def test_new_metadata_reaches_the_chunks(three_documents, check, change):
     """The file is the same, but answers would cite the old title or place."""
     three_documents.run("etl", "parse")
@@ -981,7 +983,7 @@ def test_new_metadata_reaches_the_chunks(three_documents, check, change):
     [(field, value)] = change.items()
     adapter = three_documents.adapter
     for key in adapter.list_files_by_prefix("chunks/", suffix="_chunks.json"):
-        assert {c["metadata"][field] for c in adapter.read_json(key)} == {value}
+        assert all(c["metadata"][field] == value for c in adapter.read_json(key))
 
 
 @pytest.mark.parametrize(

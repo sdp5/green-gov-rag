@@ -513,77 +513,18 @@ VALID_ESG_FRAMEWORKS = [fw.value for fw in ESGFramework] + [
 # State code to full name mapping (derived from AustralianState enum)
 STATE_CODE_TO_NAME = {state.value: state.full_name for state in AustralianState}
 
-# Topic mapping: User-friendly names -> internal topic codes
-# Used for normalizing user input in API queries
-TOPIC_MAPPING: dict[str, list[str]] = {
-    "climate": [
-        DocumentTopic.EMISSIONS_REPORTING.value,
-        DocumentTopic.CLIMATE_CHANGE.value,
-        DocumentTopic.ENVIRONMENT_PROTECTION.value,
-        "carbon_credits",
-        "climate_heritage",
-        "greenhouse_gases",
-        "renewable_energy",
-    ],
-    "emissions": [
-        DocumentTopic.EMISSIONS_REPORTING.value,
-        "carbon_credits",
-        "greenhouse_gases",
-        "renewable_energy",
-    ],
-    "biodiversity": [
-        DocumentTopic.BIODIVERSITY.value,
-    ],
-    "planning": [
-        DocumentTopic.PLANNING.value,
-        DocumentTopic.DEVELOPMENT_PLAN.value,
-        DocumentTopic.ZONING.value,
-        "development_guidelines",
-        "environmental_planning",
-        "land_use",
-        "planning_development",
-        "planning_transitional",
-        "sustainable_development",
-    ],
-    "environmental impact": [
-        DocumentTopic.ENVIRONMENTAL_IMPACT.value,
-        DocumentTopic.ENVIRONMENTAL_ASSESSMENT.value,
-    ],
-    "environment": [
-        DocumentTopic.ENVIRONMENT_PROTECTION.value,
-        DocumentTopic.ENVIRONMENTAL_IMPACT.value,
-        DocumentTopic.ENVIRONMENTAL_ASSESSMENT.value,
-    ],
-    "water": [
-        "environmental_management",
-        "water_efficiency",
-        "water_management",
-    ],
-    "heritage": [
-        DocumentTopic.HERITAGE_PROTECTION.value,
-        "climate_heritage",
-        "environmental_management",
-        "heritage",
-    ],
-    "vegetation": [
-        DocumentTopic.VEGETATION_MANAGEMENT.value,
-        DocumentTopic.TREE_MANAGEMENT.value,
-        "land_management",
-        "vegetation_clearance",
-    ],
-    "development": [
-        DocumentTopic.DEVELOPMENT_PLAN.value,
-        DocumentTopic.DEVELOPMENT_ASSESSMENT.value,
-        "airport_development",
-        "building_compliance",
-        "development_guidelines",
-        "environmental_assessment",
-        "environmental_impact",
-        "planning_development",
-        "planning_transitional",
-        "standards",
-    ],
-}
+# Topics to choose from on the question page. A document can have several, in its
+# "topics" list. Its single "topic" is the main subject, used for folders and counts
+TOPICS = (
+    "climate",
+    "emissions",
+    "biodiversity",
+    "planning",
+    "water",
+    "heritage",
+    "vegetation",
+    "development",
+)
 
 # ============================================================================
 # Constants

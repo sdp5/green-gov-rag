@@ -22,19 +22,24 @@ from green_gov_rag.api.services.query_service import QueryService
 from green_gov_rag.rag.filters import filter_by_metadata
 from green_gov_rag.rag.search_scope import COUNCILS, PlaceNeeded, build_filters
 from green_gov_rag.rag.stores.qdrant_store import QdrantVectorStore
-from green_gov_rag.types import TOPIC_MAPPING, AustralianState
+from green_gov_rag.etl.sources.factory import DocumentSourceFactory
+from green_gov_rag.types import TOPICS as KNOWN_TOPICS
+from green_gov_rag.types import AustralianState
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = (ROOT / "frontend/src/commons/constants.ts").read_text(encoding="utf-8")
 CONFIG = yaml.safe_load((ROOT / "backend/configs/documents_config.yml").read_text())
 DOCUMENTS: list[dict[str, Any]] = [
     # The config leaves out what these councils don't have yet, so add the launch ones
-    *CONFIG["documents"],
+    *(
+        DocumentSourceFactory().create_source(entry).get_metadata()
+        for entry in CONFIG["documents"]
+    ),
     *(
         {
             "title": f"{name} DCP",
             "jurisdiction": "local",
-            "topic": "planning",
+            "topics": ["planning", "development"],
             "spatial_metadata": {
                 "spatial_scope": "local",
                 "state": "NSW",
@@ -98,7 +103,7 @@ def test_every_combination(region, level, topic, council) -> None:
     state = COUNCILS[council.lower()][0] if council else region
     applies = [d for d in DOCUMENTS if expected(d, state, council, level)]
     if topic:
-        applies = [d for d in applies if d["topic"] in TOPIC_MAPPING[topic.lower()]]
+        applies = [d for d in applies if topic.lower() in d["topics"]]
     found = search(build_filters(region, lgas, level, topics))
     assert [d["title"] for d in found] == [d["title"] for d in applies]
 
@@ -140,15 +145,50 @@ def test_every_topic_on_the_page_finds_something(topic) -> None:
     assert search(build_filters(None, None, None, [topic]))
 
 
-def test_documents_no_topic_finds_are_known() -> None:
-    """A new document topic must be added to TOPIC_MAPPING, or named here."""
-    reachable = {code for topic in TOPICS for code in TOPIC_MAPPING[topic.lower()]}
-    assert {d["topic"] for d in DOCUMENTS} - reachable == {
+def test_page_and_documents_use_the_same_topics() -> None:
+    assert tuple(topic.lower() for topic in TOPICS) == KNOWN_TOPICS
+
+
+def test_documents_without_topics_are_known() -> None:
+    """These fit no topic on the page. Label any new document, or name it here."""
+    assert {d["topic"] for d in CONFIG["documents"] if not d.get("topics")} == {
         "animal_management",
         "lga_boundaries",
         "local_government",
         "waste_management",
     }
+
+
+@pytest.mark.parametrize("topic", TOPICS)
+def test_a_document_without_topics_is_never_hidden(topic) -> None:
+    titles = [d["title"] for d in search(build_filters("SA", None, None, [topic]))]
+    assert "SA Dog and Cat Management Act 1995" in titles
+
+
+@pytest.mark.parametrize(
+    ("region", "topic", "law"),
+    [
+        ("NSW", "Planning", "EPBC Act"),
+        ("NSW", "Vegetation", "EPBC Act"),
+        ("NSW", "Development", "National Construction Code"),
+        ("NSW", "Heritage", "NSW Environmental Planning and Assessment Act"),
+        ("NSW", "Vegetation", "NSW Biodiversity Conservation Act"),
+        ("NSW", "Water", "NSW Protection of the Environment Operations"),
+        ("SA", "Heritage", "SA Climate Change and Heritage"),
+        ("SA", "Planning", "SA Native Vegetation and Landscape"),
+        ("QLD", "Development", "Queensland Vegetation Management Act"),
+    ],
+)
+def test_a_topic_finds_all_the_law_on_it(region, topic, law) -> None:
+    titles = [d["title"] for d in search(build_filters(region, None, None, [topic]))]
+    assert any(title.startswith(law) for title in titles)
+
+
+def test_a_misspelt_topic_is_reported() -> None:
+    entry = {**CONFIG["documents"][0], "topics": ["planing"]}
+    result = DocumentSourceFactory().create_source(entry).validate()
+    assert not result.is_valid
+    assert "planing" in result.errors[0]
 
 
 # --- Council names ---

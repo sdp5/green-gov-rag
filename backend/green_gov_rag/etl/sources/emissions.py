@@ -55,6 +55,7 @@ class EmissionsReportingSource(DocumentSource):
 
         # Check URLs
         errors.extend(self._validate_urls())
+        errors.extend(self._validate_topics())
 
         # Validate ESG metadata presence
         esg_metadata = self.config.get("esg_metadata", {})

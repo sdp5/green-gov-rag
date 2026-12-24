@@ -126,13 +126,8 @@ class LocalGovernmentSource(DocumentSource):
             "source_url": self.config.get("source_url"),
         }
 
-        # Include spatial metadata (essential for LGA documents)
-        if "spatial_metadata" in self.config:
-            metadata["spatial_metadata"] = self.config["spatial_metadata"]
-
-        # Include ESG metadata if present (for climate/sustainability plans)
-        if "esg_metadata" in self.config:
-            metadata["esg_metadata"] = self.config["esg_metadata"]
+        # esg_metadata, spatial_metadata and parsing_strategy, if configured
+        metadata.update(self._extract_structured_metadata())
 
         return metadata
 

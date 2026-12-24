@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
+import pytest
+import yaml
+
 from green_gov_rag.etl.sources.base import DocumentSource, ValidationResult
+from green_gov_rag.etl.sources.factory import DocumentSourceFactory
 from green_gov_rag.types import PDFParserStrategy
 
 # ---------------------------------------------------------------------------
@@ -102,3 +107,33 @@ class TestExtractStructuredMetadata:
         source = StubSource({"title": "Test", "jurisdiction": "federal"})
         metadata = source._extract_structured_metadata()
         assert "parsing_strategy" not in metadata
+
+
+CONFIG = Path(__file__).parents[3] / "configs" / "documents_config.yml"
+CONFIGURED = [
+    entry
+    for entry in yaml.safe_load(CONFIG.read_text())["documents"]
+    if "parsing_strategy" in entry
+]
+
+
+@pytest.mark.parametrize("entry", CONFIGURED, ids=lambda entry: entry["title"])
+def test_configured_strategy_reaches_the_parser(entry):
+    """The parser reads the strategy from the metadata saved at ingest."""
+    metadata = DocumentSourceFactory().create_source(entry).get_metadata()
+    assert metadata["parsing_strategy"] == entry["parsing_strategy"]
+
+
+@pytest.mark.parametrize("jurisdiction", ["federal", "state", "local"])
+@pytest.mark.parametrize("category", ["legislation", "environment"])
+def test_every_kind_of_source_passes_the_strategy_on(jurisdiction, category):
+    """No source type may drop the setting, even if none uses it today."""
+    entry = {
+        "title": "Test",
+        "jurisdiction": jurisdiction,
+        "category": category,
+        "topic": "emissions_reporting",
+        "parsing_strategy": "hi_res",
+    }
+    source = DocumentSourceFactory().create_source(entry)
+    assert source.get_metadata()["parsing_strategy"] == "hi_res"

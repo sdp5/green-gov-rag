@@ -11,10 +11,12 @@ import json
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from concurrent.futures.process import BrokenProcessPool
+from dataclasses import asdict
 from pathlib import Path
 from typing import Optional
 
 import typer
+import yaml
 from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
@@ -23,6 +25,7 @@ from sqlmodel import Session, select
 # Import all required modules at the top
 from green_gov_rag.config import settings
 from green_gov_rag.etl import ingest
+from green_gov_rag.etl.checks import check_document, read_pages
 from green_gov_rag.etl.chunker import TextChunker
 from green_gov_rag.etl.db_writer import (
     get_chunks_by_file,
@@ -444,6 +447,75 @@ def etl_chunk(
     if skipped_count > 0:
         console.print(
             f"[dim]Delta mode: Skipped {skipped_count} already-chunked files[/dim]"
+        )
+    _exit_if_failed(failed)
+
+
+@etl_app.command("check")
+def etl_check(
+    facts_path: Path = typer.Option(
+        Path("configs/document_facts.yml"),
+        "--facts",
+        exists=True,
+        dir_okay=False,
+        help="Facts read by eye from the official documents",
+    ),
+) -> None:
+    """Check that every downloaded document was read and chunked properly.
+
+    Compares ``chunks/`` with the files in ``inbound/`` and writes the numbers for
+    each document to ``checks/``. Exits with an error if any document fails, but
+    doesn't stop later commands from loading it.
+
+    Example:
+    -------
+        greengovrag-cli etl check
+
+    """
+    facts = yaml.safe_load(facts_path.read_text(encoding="utf-8")) or {}
+    adapter = ETLStorageAdapter()
+    doc_keys = adapter.list_inbound_files(extensions=[".pdf", ".html", ".htm"])
+    failed: list[str] = []
+
+    for doc_key in doc_keys:
+        name, stem = Path(doc_key).name, Path(doc_key).stem
+        try:
+            meta_key = f"{doc_key}.metadata.json"
+            metadata = (
+                adapter.read_json(meta_key) if adapter.file_exists(meta_key) else {}
+            )
+            chunks_key = f"chunks/{stem}_chunks.json"
+            source_hash = metadata.get("sha256")
+            # Chunks of an older version count as none
+            current = _is_up_to_date(
+                adapter, chunks_key, f"chunks/{stem}.metadata.json", source_hash
+            )
+            result = check_document(
+                adapter.read_json(chunks_key) if current else [],
+                read_pages(adapter.ensure_local(doc_key)),
+                facts.pop(metadata.get("source_pdf_url"), []),
+            )
+            adapter.write_json(
+                f"checks/{stem}.json", {"sha256": source_hash, **asdict(result)}
+            )
+        except Exception as e:
+            console.print(f"  ✗ Could not check {name}: {escape(str(e))}", style="red")
+            failed.append(name)
+            continue
+
+        if result.problems:
+            failed.append(name)
+        console.print(f"  {'✗' if result.problems else '✓'} {name}")
+        for problem in result.problems:
+            console.print(f"      {escape(problem)}", style="red")
+        for warning in result.warnings:
+            console.print(f"      {escape(warning)}", style="yellow")
+
+    console.print(f"Checked {len(doc_keys)} document(s)")
+    if facts:
+        console.print(
+            f"[yellow]⚠ Facts not checked, as their documents aren't stored: "
+            f"{escape(', '.join(facts))}[/yellow]"
         )
     _exit_if_failed(failed)
 

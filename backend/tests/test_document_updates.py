@@ -719,3 +719,62 @@ def test_workers_must_be_positive():
     result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "0"])
     assert result.exit_code == 2
     assert "not in the range" in result.output
+
+
+@pytest.fixture()
+def check(three_documents, tmp_path):
+    """Run `etl check`, with one fact about document A."""
+    path = tmp_path / "facts.yml"
+
+    def run(page_number=None, row=("Rule A",)):
+        path.write_text(yaml.safe_dump({URL_A: [{"page": page_number, "row": [*row]}]}))
+        return CliRunner().invoke(cli.app, ["etl", "check", "--facts", str(path)])
+
+    return run
+
+
+def test_check_passes_and_saves_the_numbers(three_documents, check):
+    """The saved numbers later feed the document's history."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    result = check()
+    assert result.exit_code == 0, result.output
+    adapter = three_documents.adapter
+    saved = [adapter.read_json(k) for k in adapter.list_files_by_prefix("checks/")]
+    assert [report["metrics"]["chunks"] for report in saved] == [1, 1, 1]
+    assert all(report["sha256"] and not report["problems"] for report in saved)
+
+
+def test_check_uses_the_facts_for_that_document_only(three_documents, check):
+    """One failure is named, and the other documents still pass."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    result = check(row=("Rule Z",))
+    assert result.exit_code == 1
+    assert "Rule Z" in result.output
+    assert "1 failed" in result.output
+
+
+def test_check_fails_documents_that_were_not_chunked(three_documents, check):
+    """`etl chunk` skips a document with no text and still succeeds."""
+    result = check()
+    assert result.exit_code == 1
+    assert "3 failed" in result.output
+
+
+def test_check_ignores_chunks_of_an_older_version(three_documents, check):
+    """Old chunks can't vouch for an amended document."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    three_documents.site.pages[URL_A] = page("Rule A, amended.")
+    three_documents.ingest()
+    result = check()
+    assert result.exit_code == 1
+    assert "1 failed" in result.output
+
+
+def test_check_needs_the_facts_file(three_documents):
+    """A wrong path must not look like every fact passed."""
+    result = CliRunner().invoke(cli.app, ["etl", "check", "--facts", "missing.yml"])
+    assert result.exit_code != 0
+    assert "missing.yml" in result.output

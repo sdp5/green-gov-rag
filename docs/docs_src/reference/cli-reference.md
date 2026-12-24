@@ -69,6 +69,26 @@ Split parsed documents into chunks.
 | `--mode`, `-m` | `full` (everything), `delta` (skip unchanged) or `auto` | `auto` |
 | `--force`, `-f` | Chunk again even if output exists | off |
 
+### `etl check`
+
+Check that each downloaded document was read and chunked properly. It uses no AI model.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--facts` | Facts read by eye from the official documents | `configs/document_facts.yml` |
+
+A document fails if:
+
+- it has no chunks, or only chunks of an older version
+- less than 95% of a PDF's text is in its chunks
+- more than 20% of its chunks are under 100 characters (not judged below 10 chunks)
+- a chunk of a PDF has no page number
+- a fact in the facts file isn't found whole in one chunk for the right page
+
+Pages without text, such as scans and maps, are listed as a warning. The numbers for each
+document are saved in `checks/`. A failure gives an error exit code, but doesn't stop
+`db load-chunks` from loading the document.
+
 ### `etl embed`
 
 Generate embeddings and save them in the chunk files. Not needed for the workflow above:

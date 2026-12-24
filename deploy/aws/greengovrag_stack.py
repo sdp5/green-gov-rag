@@ -489,6 +489,41 @@ class GreenGovRAGStack(Stack):
         docs_bucket.grant_read_write(backend_task.task_role)
         cache_table.grant_read_write_data(backend_task.task_role)
 
+        # Settings for the API and the ETL task
+        task_environment = {
+            "DATABASE_URL": f"postgresql://postgres:{sql_db_password}@{db_instance.db_instance_endpoint_address}:5432/greengovrag",
+            "QDRANT_URL": f"http://{qdrant_instance.instance_private_ip}:6333",
+            "QDRANT_API_KEY": qdrant_api_key,
+            "VECTOR_STORE_TYPE": vector_store_type,
+            "EMBEDDING_PROVIDER": embedding_provider,
+            "EMBEDDING_MODEL": embedding_model,
+            "STORAGE_CONTAINER": docs_bucket.bucket_name,
+            "DYNAMODB_CACHE_TABLE": cache_table.table_name,
+            "CLOUD_PROVIDER": cloud_provider,
+            "CLOUD_REGION": self.region,
+            # LLM Configuration - Supports Azure OpenAI, AWS Bedrock, or OpenAI
+            # Azure: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT
+            # AWS Bedrock: BEDROCK_MODEL_ID
+            # OpenAI: OPENAI_API_KEY
+            "LLM_PROVIDER": llm_provider,
+            "LLM_MODEL": llm_model,
+            "AZURE_OPENAI_API_VERSION": azure_openai_api_version,
+            "AZURE_OPENAI_API_KEY": azure_openai_api_key,
+            "AZURE_OPENAI_ENDPOINT": azure_openai_endpoint,
+            "AZURE_OPENAI_DEPLOYMENT": azure_openai_deployment,
+            "BEDROCK_MODEL_ID": bedrock_model_id,
+            # Cache Settings
+            "ENABLE_CACHE": enable_cache,
+            "ENABLE_REDIS_CACHE": enable_redis_cache,  # Using DynamoDB instead
+            "CACHE_TTL": cache_ttl,
+            "ENABLE_SEMANTIC_CACHE": enable_semantic_cache,
+            # API Security - Access key for all API endpoints
+            "API_ACCESS_KEY": api_access_key,
+            "APP_ENV": app_env,
+            # CORS - Allow CloudFront and custom domains
+            "CORS_ORIGINS": cors_origins,
+        }
+
         # Backend container
         backend_container = backend_task.add_container(
             "backend",
@@ -497,39 +532,7 @@ class GreenGovRAGStack(Stack):
                 stream_prefix="backend",
                 log_retention=logs.RetentionDays.ONE_WEEK,
             ),
-            environment={
-                "DATABASE_URL": f"postgresql://postgres:{sql_db_password}@{db_instance.db_instance_endpoint_address}:5432/greengovrag",
-                "QDRANT_URL": f"http://{qdrant_instance.instance_private_ip}:6333",
-                "QDRANT_API_KEY": qdrant_api_key,
-                "VECTOR_STORE_TYPE": vector_store_type,
-                "EMBEDDING_PROVIDER": embedding_provider,
-                "EMBEDDING_MODEL": embedding_model,
-                "STORAGE_CONTAINER": docs_bucket.bucket_name,
-                "DYNAMODB_CACHE_TABLE": cache_table.table_name,
-                "CLOUD_PROVIDER": cloud_provider,
-                "CLOUD_REGION": self.region,
-                # LLM Configuration - Supports Azure OpenAI, AWS Bedrock, or OpenAI
-                # Azure: AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT, AZURE_OPENAI_DEPLOYMENT
-                # AWS Bedrock: BEDROCK_MODEL_ID
-                # OpenAI: OPENAI_API_KEY
-                "LLM_PROVIDER": llm_provider,
-                "LLM_MODEL": llm_model,
-                "AZURE_OPENAI_API_VERSION": azure_openai_api_version,
-                "AZURE_OPENAI_API_KEY": azure_openai_api_key,
-                "AZURE_OPENAI_ENDPOINT": azure_openai_endpoint,
-                "AZURE_OPENAI_DEPLOYMENT": azure_openai_deployment,
-                "BEDROCK_MODEL_ID": bedrock_model_id,
-                # Cache Settings
-                "ENABLE_CACHE": enable_cache,
-                "ENABLE_REDIS_CACHE": enable_redis_cache,  # Using DynamoDB instead
-                "CACHE_TTL": cache_ttl,
-                "ENABLE_SEMANTIC_CACHE": enable_semantic_cache,
-                # API Security - Access key for all API endpoints
-                "API_ACCESS_KEY": api_access_key,
-                "APP_ENV": app_env,
-                # CORS - Allow CloudFront and custom domains
-                "CORS_ORIGINS": cors_origins,
-            },
+            environment=task_environment,
             health_check=ecs.HealthCheck(
                 command=["CMD-SHELL", "curl -f http://localhost:8000/api/health || exit 1"],
                 interval=Duration.seconds(30),
@@ -539,6 +542,34 @@ class GreenGovRAGStack(Stack):
         )
 
         backend_container.add_port_mappings(ecs.PortMapping(container_port=8000))
+
+        # =====================================================================
+        # ECS ETL Task Definition - x86, started by aws-etl-scheduled.yml
+        # =====================================================================
+        # Has its own image, as the PDF parser and its models add about 3 GB.
+        # x86 like the Azure image, so that both clouds run the same build.
+        # Costs nothing while no ETL is running.
+        etl_task = ecs.FargateTaskDefinition(
+            self,
+            f"{project_name}EtlTask",
+            cpu=2048,  # 2 vCPU
+            memory_limit_mib=8192,  # etl parse needs about 3 GB per worker
+            ephemeral_storage_gib=21,
+            runtime_platform=ecs.RuntimePlatform(
+                cpu_architecture=ecs.CpuArchitecture.X86_64,
+                operating_system_family=ecs.OperatingSystemFamily.LINUX,
+            ),
+        )
+        docs_bucket.grant_read_write(etl_task.task_role)
+        etl_task.add_container(
+            "etl",
+            image=ecs.ContainerImage.from_ecr_repository(backend_repo, f"etl-{image_tag}"),
+            logging=ecs.LogDrivers.aws_logs(
+                stream_prefix="etl",
+                log_retention=logs.RetentionDays.ONE_WEEK,
+            ),
+            environment=task_environment,
+        )
 
         # =====================================================================
         # ECS Backend Service with Service Discovery
@@ -739,6 +770,13 @@ function handler(event) {{
             "BackendServiceName",
             value=backend_service.service_name,
             description="ECS Backend Service Name",
+        )
+
+        CfnOutput(
+            self,
+            "EtlTaskDefinition",
+            value=etl_task.task_definition_arn,
+            description="ECS task definition for the ETL job",
         )
 
         CfnOutput(

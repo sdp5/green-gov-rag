@@ -17,8 +17,9 @@ echo -e "${BLUE}=== GreenGovRAG Azure Deployment ===${NC}"
 
 # Configuration
 RESOURCE_GROUP="${RESOURCE_GROUP:-greengovrag-production-rg}"
-LOCATION="${LOCATION:-eastus}"
+LOCATION="${LOCATION:-australiaeast}"
 ENVIRONMENT="${ENVIRONMENT:-production}"
+DEPLOY_FRONTEND="${DEPLOY_FRONTEND:-false}"  # The frontend is normally on AWS
 
 # Check Azure CLI
 if ! command -v az &> /dev/null; then
@@ -53,6 +54,7 @@ OUTPUTS=$(az deployment group create \
     --template-file "$SCRIPT_DIR/main.bicep" \
     --parameters \
         environment="$ENVIRONMENT" \
+        deployFrontend="$DEPLOY_FRONTEND" \
         postgresPassword="$POSTGRES_PASSWORD" \
         openaiApiKey="$OPENAI_API_KEY" \
         mapboxToken="$MAPBOX_TOKEN" \
@@ -72,13 +74,15 @@ POSTGRES_HOST=$(echo "$OUTPUTS" | jq -r '.postgresHost.value')
 echo ""
 echo -e "${GREEN}=== Deployment Complete ===${NC}"
 echo -e "${BLUE}API URL:${NC} $API_URL"
-echo -e "${BLUE}Frontend URL:${NC} $FRONTEND_URL"
+if [ -n "$FRONTEND_URL" ]; then
+    echo -e "${BLUE}Frontend URL:${NC} $FRONTEND_URL"
+fi
 echo -e "${BLUE}Storage:${NC} $STORAGE_ACCOUNT"
 echo -e "${BLUE}Database:${NC} $POSTGRES_HOST"
 echo ""
 echo -e "${YELLOW}Next steps:${NC}"
 echo "1. Build and push backend container"
-echo "2. Deploy frontend to Static Web App"
+echo "2. Deploy the frontend (AWS by default)"
 echo "3. Run ETL pipeline via GitHub Actions"
 echo ""
 echo -e "${BLUE}Monthly cost: ~\$45${NC}"

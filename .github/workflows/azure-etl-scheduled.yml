@@ -4,27 +4,20 @@ on:
   schedule:
     - cron: '30 15 */2 * *'  # Every two days at 2 AM ACDT
   workflow_dispatch:
-    inputs:
-      config_path:
-        description: 'Path to documents config'
-        default: 'backend/configs/documents_config.yml'
-        required: false
-
-env:
-  CONFIG_PATH: ${{ github.event.inputs.config_path || 'backend/configs/documents_config.yml' }}
 
 jobs:
   etl-azure:
     name: Run ETL on Azure
     runs-on: ubuntu-latest
-    # Disabled - change to true to enable ETL pipeline
-    if: false
+    # The repository variable ETL_CLOUD chooses the cloud: aws or azure
+    if: vars.ETL_CLOUD == 'azure'
+    # Both clouds write to the same database, so only one run at a time
+    concurrency:
+      group: etl
+      cancel-in-progress: false
     timeout-minutes: 360
 
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
       - name: Azure Login
         uses: azure/login@v1
         with:
@@ -33,35 +26,27 @@ jobs:
       - name: Get Azure resources
         id: azure-resources
         run: |
-          echo "resource_group=${{ secrets.AZURE_RESOURCE_GROUP }}" >> $GITHUB_OUTPUT
-          echo "job_name=greengovrag-etl-job" >> $GITHUB_OUTPUT
-          echo "storage_account=${{ secrets.AZURE_STORAGE_ACCOUNT }}" >> $GITHUB_OUTPUT
+          RESOURCE_GROUP="${{ secrets.AZURE_RESOURCE_GROUP }}"
 
-      - name: Upload config to Blob Storage
-        run: |
-          az storage blob upload \
-            --account-name ${{ steps.azure-resources.outputs.storage_account }} \
-            --container-name configs \
-            --name documents_config.yml \
-            --file ${{ env.CONFIG_PATH }} \
-            --overwrite
+          JOB_NAME=$(az containerapp job list \
+            --resource-group $RESOURCE_GROUP \
+            --query "[?contains(name, 'etl-job')].name" \
+            --output tsv | head -1)
+
+          if [ -z "$JOB_NAME" ]; then
+            echo "✗ No ETL job in $RESOURCE_GROUP. Deploy deploy/azure/main.bicep first."
+            exit 1
+          fi
+
+          echo "resource_group=$RESOURCE_GROUP" >> $GITHUB_OUTPUT
+          echo "job_name=$JOB_NAME" >> $GITHUB_OUTPUT
 
       - name: Run ETL via Azure Container App Job
         id: run-etl-azure
         run: |
           echo "Starting Azure Container App Job: ${{ steps.azure-resources.outputs.job_name }}"
           echo ""
-          echo "Full ETL pipeline: ingest → parse → chunk → load → index"
-          echo "Every stage reads and writes Azure Blob Storage directly"
-          echo ""
-
-          # Update job with full pipeline command
-          az containerapp job update \
-            --name ${{ steps.azure-resources.outputs.job_name }} \
-            --resource-group ${{ steps.azure-resources.outputs.resource_group }} \
-            --args "sh,-c,s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --mode auto || s=1; exit \$s"
-
-          # Start the ETL job execution
+          # The template sets its command: /app/run-etl.sh
           JOB_EXECUTION=$(az containerapp job start \
             --name ${{ steps.azure-resources.outputs.job_name }} \
             --resource-group ${{ steps.azure-resources.outputs.resource_group }} \

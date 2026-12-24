@@ -6,15 +6,24 @@ on:
     paths:
       - 'backend/**'
       - 'deploy/docker/backend.Dockerfile'
+      - 'deploy/docker/start.sh'
+      - 'deploy/docker/run-etl.sh'
       - 'deploy/docker/download_pdf_models.py'
       - 'deploy/azure/**'
       - '.github/workflows/azure-deploy-backend.yml'
   workflow_dispatch:
 
 jobs:
+  # Ensure CI tests pass before deploying
+  ci-backend:
+    # The repository variable API_CLOUD chooses the cloud: aws or azure
+    if: vars.API_CLOUD == 'azure'
+    uses: ./.github/workflows/ci-backend.yml
+    secrets: inherit
+
   deploy:
-    # Disabled - change to true to enable deployment
-    if: false
+    if: vars.API_CLOUD == 'azure'
+    needs: ci-backend  # Wait for tests to pass
     name: Deploy Backend to Azure Container Apps
     runs-on: ubuntu-latest
 

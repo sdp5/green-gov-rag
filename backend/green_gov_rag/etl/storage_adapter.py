@@ -470,6 +470,7 @@ class ETLStorageAdapter:
         """
         inbound_key = self._find_stored(doc_id)["storage_path"]
         for key in (
+            f"checks/{doc_id}.json",
             f"chunks/{doc_id}.metadata.json",
             f"chunks/{doc_id}_chunks.json",
             f"processed/{doc_id}.metadata.json",

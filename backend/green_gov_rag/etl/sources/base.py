@@ -6,9 +6,13 @@ enabling a plugin-based architecture for adding new document types.
 
 from __future__ import annotations
 
+import hashlib
+import re
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote, urlparse
 
 if TYPE_CHECKING:
     from green_gov_rag.types import PDFClassificationResult
@@ -33,6 +37,24 @@ class ValidationResult:
     ) -> ValidationResult:
         """Create a failed validation result."""
         return cls(is_valid=False, errors=errors, warnings=warnings or [])
+
+
+def generate_document_id(url: str) -> str:
+    """Generate a document's ID from its address in the config.
+
+    The ID is derived from the URL alone, so editing an entry's title or
+    category never orphans its document. It names storage files, database
+    rows and vectors, so it contains only letters, digits and underscores.
+
+    Args:
+        url: Download URL
+
+    Returns:
+        Readable filename slug plus a hash of the full URL
+    """
+    stem = PurePosixPath(unquote(urlparse(url).path)).stem.lower()
+    slug = re.sub(r"[^a-z0-9]+", "_", stem).strip("_")[:60] or "document"
+    return f"{slug}_{hashlib.sha256(url.encode()).hexdigest()[:16]}"
 
 
 class DocumentSource(ABC):
@@ -256,26 +278,8 @@ class DocumentSource(ABC):
         return errors
 
     def _generate_document_id(self, url: str) -> str:
-        """Generate the document ID used by every pipeline stage.
-
-        The ID is derived from the URL alone, so editing an entry's title or
-        category never orphans its document. It names storage files, database
-        rows and vectors, so it contains only letters, digits and underscores.
-
-        Args:
-            url: Download URL
-
-        Returns:
-            Readable filename slug plus a hash of the full URL
-        """
-        import hashlib
-        import re
-        from pathlib import PurePosixPath
-        from urllib.parse import unquote, urlparse
-
-        stem = PurePosixPath(unquote(urlparse(url).path)).stem.lower()
-        slug = re.sub(r"[^a-z0-9]+", "_", stem).strip("_")[:60] or "document"
-        return f"{slug}_{hashlib.sha256(url.encode()).hexdigest()[:16]}"
+        """Generate the document ID used by every pipeline stage."""
+        return generate_document_id(url)
 
     def _generate_destination_path(self, url: str, base_dir: str = "data/raw") -> str:
         """Generate destination path from metadata and URL.

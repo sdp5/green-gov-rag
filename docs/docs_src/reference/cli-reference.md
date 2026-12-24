@@ -54,8 +54,9 @@ Turn downloaded PDF and HTML files into structured JSON.
 | `--fast` / `--accurate` | `--accurate` is slower but better for tables and columns | `--fast` |
 | `--workers`, `-w` | Documents to parse at once | 1 |
 
-Documents already parsed are skipped, unless the file, its `parsing_strategy` or the mode has
-changed. `parsing_strategy` in the config wins over `--fast` and `--accurate`.
+Documents already parsed are skipped, unless the file, its metadata or the mode has changed.
+After a config change, run `etl ingest --refresh-metadata` first. `parsing_strategy` in the
+config wins over `--fast` and `--accurate`.
 
 If the main PDF parser fails on a document, a simpler one is used. The command lists these
 documents and tries them again next time.
@@ -75,6 +76,33 @@ Split parsed documents into chunks.
 | `--chunk-overlap` | Overlap in characters | 100 |
 | `--mode`, `-m` | `full` (everything), `delta` (skip unchanged) or `auto` | `auto` |
 | `--force`, `-f` | Chunk again even if output exists | off |
+
+### `etl check`
+
+Check that each downloaded document was read and chunked properly. It uses no AI model.
+
+| Option | Meaning | Default |
+|---|---|---|
+| `--facts` | Facts read by eye from the official documents | `configs/document_facts.yml` |
+
+A document fails if:
+
+- it has no chunks, or only chunks of an older version of the file or its metadata
+- it isn't a PDF or web page, or can't be read
+- less than 95% of a PDF's text is in its chunks, or less than 80% of any page with at
+  least 100 words is in the chunks that cite that page
+- a page lost more than 10% of its numbers, and at least 5
+- more than 20% of its chunks are under 100 characters (not judged below 10 chunks)
+- a chunk of a PDF has no page number
+- a fact in the facts file isn't found whole in one chunk for the right page, or it's
+  about a PDF and has no page number
+
+The command also fails if there are no documents, or if the facts file has a mistake. Facts
+about documents that aren't stored are listed, but aren't a failure.
+
+Pages without text, such as scans and maps, are listed as a warning. The numbers for each
+document are saved in `checks/`. A failure gives an error exit code, but doesn't stop
+`db load-chunks` from loading the document.
 
 ### `etl embed`
 

@@ -26,7 +26,13 @@ from sqlmodel import Session, select
 # Import all required modules at the top
 from green_gov_rag.config import settings
 from green_gov_rag.etl import ingest
-from green_gov_rag.etl.checks import check_document, load_facts, read_pages
+from green_gov_rag.etl.checks import (
+    CheckResult,
+    Fact,
+    check_document,
+    load_facts,
+    read_pages,
+)
 from green_gov_rag.etl.chunker import TextChunker
 from green_gov_rag.etl.db_writer import (
     get_chunks_by_file,
@@ -45,6 +51,7 @@ from green_gov_rag.etl.parsers.layout_parser import (
     _classification_from_metadata,
 )
 from green_gov_rag.etl.pipeline import EnhancedETLPipeline
+from green_gov_rag.etl.sources.base import generate_document_id
 from green_gov_rag.etl.storage_adapter import CHANGED_DOCS_KEY, ETLStorageAdapter
 from green_gov_rag.models.base import engine
 from green_gov_rag.models.chunk import Chunk
@@ -88,16 +95,25 @@ def _exit_if_failed(failed: list[str]) -> None:
         raise typer.Exit(1)
 
 
-# Hash of the source file, and how it was parsed: a PDF mode, "pymupdf" or "html"
-Version = tuple[Optional[str], Optional[str]]
+PARSED_TYPES = [".pdf", ".html", ".htm"]
+
+# Change with a download even if the document doesn't
+DOWNLOAD_FIELDS = {"size_bytes", "etag", "last_modified", "download_timestamp"}
+
+# Everything recorded about a document that can change its chunks: the hash of its
+# file, its title, place and other metadata, and how it was parsed
+Version = dict[str, Any]
 
 
 def _version(adapter: ETLStorageAdapter, metadata_key: str) -> Version:
-    """Return the version recorded in a metadata file."""
+    """Return the version recorded in a metadata file, empty if there is none."""
     if not adapter.file_exists(metadata_key):
-        return None, None
-    metadata = adapter.read_json(metadata_key)
-    return metadata.get("sha256"), metadata.get("parsed_as")
+        return {}
+    return _without_download_fields(adapter.read_json(metadata_key))
+
+
+def _without_download_fields(metadata: dict[str, Any]) -> Version:
+    return {k: v for k, v in metadata.items() if k not in DOWNLOAD_FIELDS}
 
 
 def _is_up_to_date(
@@ -118,14 +134,7 @@ def _chunks_fingerprint(chunks: list[tuple[str, dict]]) -> str:
     Leaves out fields that change on a download without changing the content,
     and source_id, which is only added when chunks are saved.
     """
-    ignored = {
-        "sha256",
-        "size_bytes",
-        "etag",
-        "last_modified",
-        "download_timestamp",
-        "source_id",
-    }
+    ignored = {*DOWNLOAD_FIELDS, "sha256", "source_id"}
     content = [
         [text, {k: v for k, v in metadata.items() if k not in ignored}]
         for text, metadata in chunks
@@ -167,7 +176,7 @@ def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
                 parse_as = (
                     base_metadata["parsing_strategy"] if from_config else strategy.value
                 )
-            version = (base_metadata.get("sha256"), parse_as)
+            version = {**_without_download_fields(base_metadata), "parsed_as": parse_as}
             if _is_up_to_date(adapter, out_key, processed_meta_key, version):
                 return ParseResult()
 
@@ -323,7 +332,7 @@ def etl_parse(
     strategy = PDFParserStrategy.FAST if use_fast_strategy else PDFParserStrategy.HI_RES
     console.print(f"Strategy: {'fast' if use_fast_strategy else 'accurate (hi_res)'}")
 
-    doc_keys = adapter.list_inbound_files(extensions=[".pdf", ".html", ".htm"])
+    doc_keys = adapter.list_inbound_files(extensions=PARSED_TYPES)
     console.print(f"Found {len(doc_keys)} document(s) in inbound/")
 
     results: Iterator[tuple[str, ParseResult]]
@@ -508,11 +517,14 @@ def etl_check(
 
     """
     try:
-        facts = load_facts(facts_path)
+        facts = {
+            generate_document_id(url): (url, facts)
+            for url, facts in load_facts(facts_path).items()
+        }
     except (ValueError, yaml.YAMLError) as e:
-        raise typer.BadParameter(escape(str(e)), param_hint="--facts") from e
+        raise typer.BadParameter(str(e), param_hint="--facts") from e
     adapter = ETLStorageAdapter()
-    doc_keys = adapter.list_inbound_files(extensions=[".pdf", ".html", ".htm"])
+    doc_keys = [k for k in adapter.list_inbound_files() if not _is_metadata(k)]
     if not doc_keys:
         console.print("[red]✗ No documents found in inbound/[/red]")
         raise typer.Exit(1)
@@ -520,30 +532,21 @@ def etl_check(
 
     for doc_key in doc_keys:
         name, stem = Path(doc_key).name, Path(doc_key).stem
+        _, document_facts = facts.pop(stem, ("", []))
+        source_hash = None
         try:
-            meta_key = f"{doc_key}.metadata.json"
-            metadata = (
-                adapter.read_json(meta_key) if adapter.file_exists(meta_key) else {}
-            )
-            chunks_key = f"chunks/{stem}_chunks.json"
-            path = adapter.ensure_local(doc_key)
-            # Chunks of an older version count as none. The file is hashed again because
-            # an interrupted ingest leaves a new file beside its old metadata.
-            source_hash = sha256sum(path)
-            chunked_hash, _ = _version(adapter, f"chunks/{stem}.metadata.json")
-            current = adapter.file_exists(chunks_key) and chunked_hash == source_hash
-            result = check_document(
-                adapter.read_json(chunks_key) if current else [],
-                read_pages(path),
-                facts.pop(metadata.get("source_pdf_url", ""), []),
-            )
-            adapter.write_json(
-                f"checks/{stem}.json", {"sha256": source_hash, **asdict(result)}
+            source_hash, result = _check_stored_document(
+                adapter, doc_key, document_facts
             )
         except Exception as e:
-            console.print(f"  ✗ Could not check {name}: {escape(str(e))}", style="red")
-            failed.append(name)
-            continue
+            reason = str(e) or type(e).__name__
+            result = CheckResult({}, [f"could not be checked: {reason}"])
+        finally:
+            adapter.cleanup()  # a copy downloaded from cloud storage
+        # Saved after an error too, or an old report would still vouch for the document
+        adapter.write_json(
+            f"checks/{stem}.json", {"sha256": source_hash, **asdict(result)}
+        )
 
         if result.problems:
             failed.append(name)
@@ -557,9 +560,35 @@ def etl_check(
     if facts:
         console.print(
             f"[yellow]⚠ Facts not checked, as their documents aren't stored: "
-            f"{escape(', '.join(facts))}[/yellow]"
+            f"{escape(', '.join(url for url, _ in facts.values()))}[/yellow]"
         )
     _exit_if_failed(failed)
+
+
+def _is_metadata(key: str) -> bool:
+    return key.endswith(".metadata.json")
+
+
+def _check_stored_document(
+    adapter: ETLStorageAdapter, doc_key: str, facts: list[Fact]
+) -> tuple[str, CheckResult]:
+    """Check one stored document, and return its file's hash with the result."""
+    path = adapter.ensure_local(doc_key)
+    source_hash = sha256sum(path)
+    if path.suffix.lower() not in PARSED_TYPES:
+        problem = "not a PDF or web page, so it can't be searched"
+        return source_hash, CheckResult({}, [problem])
+
+    # Chunks of an older version count as none. The file's own hash is compared too,
+    # because an interrupted ingest leaves a new file beside its old metadata.
+    chunks_key = f"chunks/{Path(doc_key).stem}_chunks.json"
+    stored = _version(adapter, f"{doc_key}.metadata.json")
+    chunked = _version(adapter, f"chunks/{Path(doc_key).stem}.metadata.json")
+    chunked.pop("parsed_as", None)
+    current = stored == chunked and stored.get("sha256") == source_hash
+    current = current and adapter.file_exists(chunks_key)
+    chunks = adapter.read_json(chunks_key) if current else []
+    return source_hash, check_document(chunks, read_pages(path), facts)
 
 
 @etl_app.command("embed")

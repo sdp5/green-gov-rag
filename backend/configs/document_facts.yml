@@ -1,5 +1,6 @@
 # Facts read by eye from the official PDFs, for `greengovrag-cli etl check`.
 #
+# url      As in documents_config.yml. For an Act in several volumes, add /1, /2 and so on.
 # page     Counted from the first page of the file, not the printed number. Empty for a
 #          web page.
 # row      Words that must appear in this order, close together, in one chunk that covers

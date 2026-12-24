@@ -21,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, TypeAdapter
 MIN_TEXT_KEPT = 0.95  # share of the document's words found in its chunks
 MIN_PAGE_KEPT = 0.8  # the same, for each page
 MIN_WORDS_TO_JUDGE_PAGE = 100  # diagram labels are often misread
+MAX_NUMBERS_LOST = 0.1  # share of a page's numbers, which hold most of its limits
+MIN_NUMBERS_LOST = 5  # fewer may be a page number or a date
 SHORT_CHUNK = 100  # characters
 MAX_SHORT_CHUNKS = 0.2  # share of chunks
 MIN_CHUNKS_TO_JUDGE_SIZE = 10  # a one-page notice may well have only short ones
@@ -75,6 +77,7 @@ def read_pages(path: Path) -> list[str] | None:
     """Return the text of each PDF page, or None for other files.
 
     Uses PyMuPDF rather than the main parser, so that text the parser loses is noticed.
+    Text that PyMuPDF itself can't read isn't.
     """
     if path.suffix.lower() != ".pdf":
         return None
@@ -98,7 +101,9 @@ def check_document(
         The measurements, problems and warnings
     """
     if not chunks:
-        return CheckResult({"chunks": 0}, ["no chunks for this version of the file"])
+        return CheckResult(
+            {"chunks": 0}, ["no chunks for this version of the document"]
+        )
 
     texts = [_normalise(chunk["content"]) for chunk in chunks]
     short = sum(len(text) < SHORT_CHUNK for text in texts) / len(texts)
@@ -111,7 +116,11 @@ def check_document(
 
     if pages is not None:
         _check_pages(result, chunks, texts, [_normalise(page) for page in pages])
-
+        result.problems += [
+            f"fact needs a page number: {', '.join(fact.row)}"
+            for fact in facts
+            if fact.page is None
+        ]
     missing = [fact for fact in facts if not _has_fact(chunks, texts, fact)]
     if facts:
         result.metrics["facts"] = len(facts)
@@ -140,10 +149,12 @@ def _check_pages(
             found[number].update(_words(text))
 
     total = lost = 0
-    incomplete, empty = [], []
+    incomplete, numbers, empty = [], [], []
     for number, page in enumerate(pages, 1):
         words = Counter(_words(page))
-        missing = (words - found[number]).total()
+        missing_words = words - found[number]
+        missing = missing_words.total()
+        missing_numbers = _count_numbers(missing_words)
         total += words.total()
         lost += missing
         if not page:
@@ -153,6 +164,11 @@ def _check_pages(
             and 1 - missing / words.total() < MIN_PAGE_KEPT
         ):
             incomplete.append(str(number))
+        elif (
+            missing_numbers >= MIN_NUMBERS_LOST
+            and missing_numbers / _count_numbers(words) > MAX_NUMBERS_LOST
+        ):
+            numbers.append(str(number))
 
     kept = 1 - lost / total if total else 0.0
     result.metrics.update(pages=len(pages), text_kept=round(kept, 3))
@@ -163,6 +179,10 @@ def _check_pages(
         result.problems.append(
             f"text missing, or in chunks for another page: page {', '.join(incomplete)}"
         )
+
+    if numbers:
+        result.metrics["pages_missing_numbers"] = len(numbers)
+        result.problems.append(f"numbers missing: page {', '.join(numbers)}")
 
     unnumbered = sum(not chunk["metadata"].get("page_number") for chunk in chunks)
     if unnumbered:
@@ -185,6 +205,11 @@ def _words(text: str) -> list[str]:
     return re.findall(r"\w+", text)
 
 
+def _count_numbers(words: Counter[str]) -> int:
+    """Count the words that start with a digit, such as 900mm."""
+    return sum(count for word, count in words.items() if word[0].isdigit())
+
+
 def _normalise(text: str) -> str:
     """Remove differences in spacing, dashes and letter forms."""
     text = re.sub("\u00ad\\s*|[\u200a-\u200d]", "", text)
@@ -194,7 +219,7 @@ def _normalise(text: str) -> str:
 
 def _pattern(words: str) -> str:
     """Match whole words and numbers, so that 0.9m isn't found in 10.9m or -0.9m."""
-    return rf"(?<![\w.-])(?<!\d,){re.escape(_normalise(words))}(?!\w|\.\d)"
+    return rf"(?<![\w.-])(?<!\d,){re.escape(_normalise(words))}(?!\w|[.,]\d)"
 
 
 def _has_fact(chunks: list[dict[str, Any]], texts: list[str], fact: Fact) -> bool:

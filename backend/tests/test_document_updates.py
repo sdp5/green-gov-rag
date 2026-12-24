@@ -932,8 +932,7 @@ def test_check_passes_and_saves_the_numbers(three_documents, check):
     three_documents.run("etl", "chunk")
     result = check()
     assert result.exit_code == 0, result.output
-    adapter = three_documents.adapter
-    saved = [adapter.read_json(k) for k in adapter.list_files_by_prefix("checks/")]
+    saved = reports(three_documents)
     assert [report["metrics"]["chunks"] for report in saved] == [1, 1, 1]
     assert all(report["sha256"] and not report["problems"] for report in saved)
 
@@ -948,11 +947,127 @@ def test_check_uses_the_facts_for_that_document_only(three_documents, check):
     assert "1 failed" in result.output
 
 
+def reports(pipeline) -> list[dict]:
+    """Return every report that `etl check` saved."""
+    adapter = pipeline.adapter
+    return [adapter.read_json(k) for k in adapter.list_files_by_prefix("checks/")]
+
+
 def test_check_fails_documents_that_were_not_chunked(three_documents, check):
-    """`etl chunk` skips a document with no text and still succeeds."""
+    """The saved reports must say so too."""
     result = check()
     assert result.exit_code == 1
     assert "3 failed" in result.output
+    assert [len(report["problems"]) for report in reports(three_documents)] == [1, 1, 1]
+
+
+def test_check_replaces_an_old_report_when_it_cannot_check(three_documents, check):
+    """The last good report would otherwise still vouch for the document."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    assert check().exit_code == 0
+    adapter = three_documents.adapter
+    for key in adapter.list_files_by_prefix("chunks/", suffix="_chunks.json"):
+        adapter.ensure_local(key).write_text("[{")
+    result = check()
+    assert "3 failed" in result.output
+    assert "aren't stored" not in result.output
+    assert all(report["problems"] for report in reports(three_documents))
+
+
+@pytest.mark.parametrize("change", [{"title": "Renamed"}, {"region": "NSW"}])
+def test_new_metadata_reaches_the_chunks(three_documents, check, change):
+    """The file is the same, but answers would cite the old title or place."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    three_documents.configure(
+        *(entry(url, **{"title": url, **change}) for url in three_documents.site.pages)
+    )
+    config = str(three_documents.config)
+    three_documents.run("etl", "ingest", "--config", config, "--refresh-metadata")
+    assert "3 failed" in check().output
+
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    assert check().exit_code == 0
+    [(field, value)] = change.items()
+    adapter = three_documents.adapter
+    for key in adapter.list_files_by_prefix("chunks/", suffix="_chunks.json"):
+        assert {c["metadata"][field] for c in adapter.read_json(key)} == {value}
+
+
+@pytest.mark.parametrize(
+    "field", ["etag", "last_modified", "download_timestamp", "size_bytes"]
+)
+def test_a_new_download_alone_changes_nothing(three_documents, check, field):
+    """Servers often change these, and parsing everything again takes hours."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    adapter = three_documents.adapter
+    for key in adapter.list_files_by_prefix("inbound/", suffix=".metadata.json"):
+        adapter.write_json(key, {**adapter.read_json(key), field: "new"})
+    assert "Skipped 3" in three_documents.run("etl", "parse")
+    assert check().exit_code == 0
+
+
+def test_check_fails_files_that_nothing_can_read(three_documents, check):
+    """A Word file is stored, but never parsed, so it can't be searched."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    adapter = three_documents.adapter
+    for name in ("plan.docx", "plan"):
+        adapter.write_json(f"inbound/{name}", "text")
+        adapter.write_json(f"inbound/{name}.metadata.json", {"sha256": "x"})
+    result = check()
+    assert result.exit_code == 1
+    assert "2 failed: plan, plan.docx" in result.output.replace("\n", " ")
+    assert result.output.count("not a PDF or web page") == 2
+
+
+def test_check_finds_facts_for_an_act(pipeline, tmp_path):
+    """Its download address changes with each compilation; the config's doesn't."""
+    path = tmp_path / "facts.yml"
+    path.write_text(
+        yaml.safe_dump([{"url": ACT, "facts": [{"page": 1, "row": ["Section Z"]}]}])
+    )
+    pipeline.configure(entry(ACT))
+    for start in ("2024-01-01", "2024-07-01"):
+        pipeline.site.publish(start, f"Section A, from {start}.")
+        pipeline.ingest()
+        pipeline.run("etl", "parse")
+        pipeline.run("etl", "chunk")
+        result = CliRunner().invoke(cli.app, ["etl", "check", "--facts", str(path)])
+        assert "Section Z" in result.output
+        assert result.exit_code == 1
+
+
+def test_check_deletes_its_copy_of_each_file(three_documents, check, monkeypatch):
+    """With S3 or Azure, every download would otherwise stay until the end."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    storage = type(three_documents.adapter.storage)
+    monkeypatch.setattr(storage, "get_local_path", lambda *_: None)
+    folders = []
+
+    def read_pages(path):
+        folders.append((path.parent, len(list(path.parent.iterdir()))))
+
+    monkeypatch.setattr(cli, "read_pages", read_pages)
+    assert check().exit_code == 0
+    assert [count for _, count in folders] == [1, 1, 1]
+    assert not any(folder.exists() for folder, _ in folders)
+
+
+def test_removing_a_document_removes_its_report(three_documents, check):
+    """It would look like a document that is still there."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    check()
+    adapter = three_documents.adapter
+    key = adapter.list_inbound_files(extensions=[".html"])[0]
+    adapter.remove_document(Path(key).stem)
+    assert len(reports(three_documents)) == 2
+    assert not any(Path(key).stem in k for k in adapter.list_files_by_prefix(""))
 
 
 def test_check_ignores_chunks_of_an_older_version(three_documents, check):
@@ -1007,13 +1122,24 @@ def test_check_without_documents_is_an_error(pipeline, tmp_path):
     assert "No documents" in result.output
 
 
-def test_check_explains_a_mistake_in_the_facts_file(three_documents, tmp_path):
+@pytest.mark.parametrize(
+    ("text", "message"),
+    [
+        ("- url: https://a\n  facts: [{page: 1, row: []}]", "row"),
+        ("- url: https://a\n  facts: [{page: 1, row: [4.4]}]", " [type=string_type"),
+        ("- url: [", "expected"),
+    ],
+    ids=["empty row", "number", "not YAML"],
+)
+def test_check_explains_a_mistake_in_the_facts_file(
+    three_documents, tmp_path, text, message
+):
     """It says what is wrong instead of printing a traceback."""
     path = tmp_path / "facts.yml"
-    path.write_text(yaml.safe_dump([{"url": URL_A, "facts": [{"page": 1, "row": []}]}]))
+    path.write_text(text)
     result = CliRunner().invoke(cli.app, ["etl", "check", "--facts", str(path)])
     assert result.exit_code == 2
-    assert "row" in result.output
+    assert message in result.output
 
 
 def test_check_carries_on_after_an_error(three_documents, check, monkeypatch):

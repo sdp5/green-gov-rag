@@ -28,7 +28,7 @@ def problems(chunks: list[dict], pages: list[str] | None = None, facts=()) -> st
 
 def test_a_good_document_passes():
     """Extra spaces, dashes and line breaks aren't lost text."""
-    pages = [RULE * 3, "Trees over 5 m\nneed a per\u00admit – always."]
+    pages = [RULE * 3, "Trees over 5 m\nneed a per\u00ad\nmit – al\u200bways."]
     chunks = [chunk(RULE * 3), chunk("Trees over 5 m need a permit - always.", 2)]
     result = check_document(chunks, pages)
     assert (result.problems, result.warnings) == ([], [])
@@ -69,6 +69,7 @@ def test_one_lost_page_in_a_long_document():
     assert "page 20" in problems(chunks, pages)
     chunks[19] = chunk(words(1900, 80), 20)
     assert problems(chunks, pages) == ""
+    assert "page 20, 30" in problems(chunks[:19] + chunks[20:29] + chunks[30:], pages)
 
 
 def test_overlap_does_not_hide_lost_text():
@@ -90,10 +91,39 @@ def test_a_chunk_can_cover_two_pages():
     assert problems([chunk(words(0, 120), 1, 2)], pages) == ""
 
 
-def test_a_short_page_is_not_judged_alone():
-    """Losing the footer of a nearly empty page isn't a lost rule."""
-    pages = [words(0, 1000), words(1000, 20)]
-    assert problems([chunk(pages[0]), chunk(words(1000, 10), 2)], pages) == ""
+@pytest.mark.parametrize(("count", "fails"), [(99, False), (100, True)])
+def test_a_short_page_is_not_judged_alone(count, fails):
+    """Losing the labels of a small diagram isn't a lost rule."""
+    pages = [words(0, 2000), words(2000, count)]
+    assert ("page 2" in problems([chunk(pages[0])], pages)) is fails
+
+
+def numbers(count: int) -> str:
+    """Return a page of one number for every ten words."""
+    return " ".join(f"at most {n} metres " + "in any zone " * 2 for n in range(count))
+
+
+@pytest.mark.parametrize(
+    ("on_page", "lost", "fails"),
+    [(20, 20, True), (5, 5, True), (4, 4, False), (50, 5, False), (50, 6, True)],
+)
+def test_lost_numbers(on_page, lost, fails):
+    """A page can keep nearly all its words and lose every limit in it."""
+    page = numbers(on_page)
+    kept = page.split()
+    for n in range(lost):
+        kept[kept.index(str(n))] = "lost"
+    pages = ["zone " * 9000, page]
+    found = problems([chunk(pages[0]), chunk(" ".join(kept), 2)], pages)
+    assert ("numbers missing: page 2" in found) is fails
+
+
+def test_a_lost_page_is_reported_once():
+    """Its numbers are gone too, but that is the same problem."""
+    pages = ["zone " * 9000, numbers(20)]
+    found = problems([chunk(pages[0])], pages)
+    assert "page 2" in found
+    assert "numbers missing" not in found
 
 
 def test_repeated_text_counts_each_time():
@@ -156,8 +186,18 @@ def test_fact_found(chunks):
         [chunk("Side setback | 0.9m | First Floor")],
         [chunk("Side setback | First Floor " + RULE * 4 + "0.9m")],
         [chunk("Side setback | First Floor | 0.9m", 2)],
+        [chunk("Side setbacks | First Floor | 0.9m")],
     ],
-    ids=["split", "no heading", "digit before", "unit", "order", "far", "page"],
+    ids=[
+        "split",
+        "no heading",
+        "digit before",
+        "unit",
+        "order",
+        "far",
+        "page",
+        "other heading",
+    ],
 )
 def test_fact_not_found(chunks):
     """The problem names the fact, so a person can look at the page."""
@@ -180,12 +220,12 @@ def test_a_value_from_the_next_row_does_not_count(text):
     assert problems([chunk(right)], facts=[fact]) == ""
 
 
-@pytest.mark.parametrize("page", [1, 2, 3, 4])
-def test_fact_in_a_chunk_covering_pages_two_and_three(page):
+@pytest.mark.parametrize("page", [1, 2, 3, 4, 5])
+def test_fact_in_a_chunk_covering_pages_two_to_four(page):
     """Only the pages that the chunk covers can be cited."""
     fact = Fact(page=page, row=["First Floor", "0.9m"])
-    found = problems([chunk("First Floor 0.9m", 2, 3)], facts=[fact]) == ""
-    assert found is (page in (2, 3))
+    found = problems([chunk("First Floor 0.9m", 2, 4)], facts=[fact]) == ""
+    assert found is (page in (2, 3, 4))
 
 
 @pytest.mark.parametrize("gap", [200, 201])
@@ -213,18 +253,32 @@ def test_the_same_words_in_other_characters(words_in_fact, text):
 
 @pytest.mark.parametrize(
     ("number", "text"),
-    [("4", "4.4"), ("4", "14"), ("800", "1,800"), ("0.36", "-0.36"), ("4.4", "4x4")],
+    [
+        ("4", "4.4"),
+        ("4", "14"),
+        ("800", "1,800"),
+        ("1", "1,800"),
+        ("0.36", "-0.36"),
+        ("0.36", "\u22120.36"),
+        ("4.4", "4x4"),
+    ],
 )
 def test_part_of_a_number_does_not_count(number, text):
     """These are different values."""
     assert "not found" in problems([chunk(text)], facts=[Fact(page=1, row=[number])])
 
 
+def test_a_fact_about_a_pdf_needs_its_page():
+    """Without one it would match any page, right or wrong."""
+    fact = Fact(page=None, row=["higher than 1.2 metres"])
+    assert "needs a page number" in problems([chunk(RULE)], [RULE], [fact])
+    assert problems([chunk(RULE, None)], facts=[fact]) == ""
+
+
 def test_facts_file():
-    """The real file loads, which also checks every entry."""
+    """The real file has no mistakes in its format."""
     facts = load_facts(Path(__file__).parents[2] / "configs" / "document_facts.yml")
     assert sum(map(len, facts.values())) >= 30
-    assert all(fact.page for group in facts.values() for fact in group)
 
 
 GOOD = "- url: https://a\n  facts:\n    - {page: 1, row: [Rule A]}\n"

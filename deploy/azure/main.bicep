@@ -30,6 +30,12 @@ param projectName string = 'greengovrag'
 @description('Azure region for resources')
 param location string = resourceGroup().location
 
+@description('Create the frontend on Azure too. It is normally served from AWS (S3 and CloudFront)')
+param deployFrontend bool = false
+
+@description('Region for the frontend. Static Web Apps are not offered in Australia; the files are served worldwide')
+param frontendLocation string = 'eastasia'
+
 @description('Environment (dev, staging, production)')
 param environment string = 'production'
 
@@ -560,9 +566,9 @@ resource apiContainerApp 'Microsoft.App/containerApps@2023-05-01' = {
 // =====================================================================
 // Static Web App - Frontend
 // =====================================================================
-resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = {
+resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = if (deployFrontend) {
   name: '${resourcePrefix}-frontend'
-  location: location
+  location: frontendLocation
   sku: {
     name: 'Free'
     tier: 'Free'
@@ -577,7 +583,7 @@ resource staticWebApp 'Microsoft.Web/staticSites@2023-01-01' = {
 }
 
 // Static Web App configuration
-resource staticWebAppConfig 'Microsoft.Web/staticSites/config@2023-01-01' = {
+resource staticWebAppConfig 'Microsoft.Web/staticSites/config@2023-01-01' = if (deployFrontend) {
   name: 'appsettings'
   parent: staticWebApp
   properties: {
@@ -709,8 +715,8 @@ output storageConnectionString string = 'DefaultEndpointsProtocol=https;AccountN
 output postgresHost string = postgresServer.properties.fullyQualifiedDomainName
 output postgresDatabaseName string = postgresDatabase.name
 output apiUrl string = 'https://${apiContainerApp.properties.configuration.ingress.fqdn}'
-output frontendUrl string = 'https://${staticWebApp.properties.defaultHostname}'
-output staticWebAppName string = staticWebApp.name
+output frontendUrl string = deployFrontend ? 'https://${staticWebApp!.properties.defaultHostname}' : ''
+output staticWebAppName string = deployFrontend ? staticWebApp.name : ''
 output qdrantPrivateIP string = qdrantNIC.properties.ipConfigurations[0].properties.privateIPAddress
 output qdrantPublicIP string = qdrantPublicIP.properties.ipAddress
 output qdrantVMName string = qdrantVM.name

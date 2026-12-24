@@ -330,7 +330,7 @@ cd deploy/azure
 # Create resource group
 az group create \
   --name greengovrag-rg \
-  --location eastus
+  --location australiaeast
 
 # Deploy Bicep template
 az deployment group create \
@@ -346,7 +346,7 @@ az deployment group create \
 az keyvault create \
   --name greengovrag-kv \
   --resource-group greengovrag-rg \
-  --location eastus
+  --location australiaeast
 
 # Store secrets
 az keyvault secret set \

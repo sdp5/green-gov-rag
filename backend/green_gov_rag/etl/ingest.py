@@ -100,6 +100,11 @@ def _upsert_source_record(metadata: dict[str, Any], status: str = "completed"):
     )
 
 
+def _file_metadata(result: IngestResult) -> dict[str, Any]:
+    """Return what is true of this file only, not of its whole entry."""
+    return {"topics": (result.metadata or {})["topics"]}
+
+
 def _parse_http_date(value: str | None) -> datetime | None:
     """Parse a Last-Modified header to naive UTC, as the database stores it."""
     if not value:
@@ -244,18 +249,19 @@ def ingest_documents(
             urls = source.get_download_urls()
             metadata = source.get_metadata()
 
-            downloads: list[tuple[str, str]] = []
+            downloads: list[tuple[str, str, list[str]]] = []
             for configured_url in urls:
                 try:
                     resolved = resolve_download_url(configured_url)
-                    downloads.extend(resolved)
+                    topics = source.get_file_topics(configured_url)
+                    downloads.extend((*links, topics) for links in resolved)
                     _remove_dropped_volumes(adapter, source, configured_url, resolved)
                 except Exception as e:
                     logger.error("Failed to look up %s: %s", configured_url, e)
                     print(f"❌ Lookup failed, keeping any stored copy: {e}")
                     stats["errors"] += 1
 
-            for stable_url, url in downloads:
+            for stable_url, url, topics in downloads:
                 try:
                     doc_id = source.get_document_id(stable_url)
 
@@ -292,7 +298,7 @@ def ingest_documents(
                     # --- Delegate to adapter (single unified path) ---
                     result = adapter.download_and_store(
                         url,
-                        metadata,
+                        {**metadata, "topics": topics},
                         doc_id=doc_id,
                         prev_error_data=prev_error_data,
                         refresh_metadata=refresh_metadata,
@@ -386,6 +392,7 @@ def _handle_unchanged(
             file_url=url,
             content_hash=result.content_hash,
             file_size_bytes=result.file_size_bytes,
+            file_metadata=_file_metadata(result),
             status="completed",
         )
         save_document_version(
@@ -435,6 +442,7 @@ def _handle_success(
             file_url=url,
             content_hash=result.content_hash,
             file_size_bytes=result.file_size_bytes,
+            file_metadata=_file_metadata(result),
             status="completed",
             error_message=None,
         )
@@ -484,6 +492,7 @@ def _handle_failure(
             filename=result.filename,
             file_url=url,
             content_hash=result.content_hash,
+            file_metadata=_file_metadata(result),
             status="download_failed",
             error_message=error_json,
         )

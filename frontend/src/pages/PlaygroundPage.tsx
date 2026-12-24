@@ -28,7 +28,7 @@ export default function PlaygroundPage() {
   const [rightTab, setRightTab] = useState('analytics');
 
   // Query state
-  const { query, setQuery, filters, setFilters, results, isLoading, setResults, setLoading } = useQueryStore();
+  const { query, setQuery, filters, setFilters, results, isLoading, setResults, setLoading, reset } = useQueryStore();
   const [queryError, setQueryError] = useState<string | null>(null);
   const [trustScoreLoading, setTrustScoreLoading] = useState<boolean>(false);
 
@@ -187,6 +187,9 @@ export default function PlaygroundPage() {
       });
       setResults(result);
       setLoading(false);  // Show answer immediately
+
+      // Nothing was answered, so there is nothing to score
+      if (result.guardrail_blocked) return;
 
       // Step 2: Background query with trust score
       // Note: Only "Relevance" component requires expensive LLM calls
@@ -963,11 +966,8 @@ export default function PlaygroundPage() {
                   <Button
                     variant="outline"
                     onClick={() => {
-                      setQuery('');
-                      setFilters({});
-                      setResults(null);
+                      reset();
                       setQueryError(null);
-                      setLoading(false);
                     }}
                     className="flex-1 sm:flex-none h-11 sm:h-12 px-4 sm:px-6 border-2 text-sm sm:text-base"
                     disabled={isLoading}

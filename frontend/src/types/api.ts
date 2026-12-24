@@ -87,6 +87,8 @@ export interface QueryResponse {
   answer: string;
   sources: SourceDocument[];
   filters_applied: Record<string, unknown>;
+  guardrail_blocked?: boolean;
+  guardrail?: string | null;
   response_time_ms?: number;
   query_id?: number;
 

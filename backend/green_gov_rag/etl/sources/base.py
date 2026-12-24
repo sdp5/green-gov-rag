@@ -12,6 +12,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
+
+from green_gov_rag.types import TOPICS
 from urllib.parse import unquote, urlparse
 
 
@@ -113,12 +115,13 @@ class DocumentSource(ABC):
         pass
 
     def _extract_structured_metadata(self) -> dict[str, Any]:
-        """Extract esg_metadata and spatial_metadata from config.
+        """Extract topics, esg_metadata and spatial_metadata from config.
 
         Returns:
-            Dictionary with esg_metadata and spatial_metadata keys
+            Dictionary with those keys. A document without topics gets them all, so
+            that picking a topic can't hide it
         """
-        metadata = {}
+        metadata: dict[str, Any] = {"topics": self.config.get("topics") or list(TOPICS)}
 
         # Extract ESG metadata if present
         if "esg_metadata" in self.config:
@@ -129,6 +132,18 @@ class DocumentSource(ABC):
             metadata["spatial_metadata"] = self.config["spatial_metadata"]
 
         return metadata
+
+    def get_file_topics(self, url: str) -> list[str]:
+        """Return the topics of one file.
+
+        Args:
+            url: One of the entry's download_urls
+
+        Returns:
+            Its own topics if "file_topics" in the config has any, or the entry's
+        """
+        own = self.config.get("file_topics") or {}
+        return own.get(url) or self._extract_structured_metadata()["topics"]
 
     @abstractmethod
     def get_document_id(self, url: str) -> str:
@@ -195,6 +210,8 @@ class DocumentSource(ABC):
         return [
             "source_url",
             "download_urls",
+            "topics",
+            "file_topics",
             "region",
             "sovereign",
             "esg_metadata",
@@ -232,6 +249,26 @@ class DocumentSource(ABC):
                 errors.append(f"Invalid download URL: {url}")
 
         return errors
+
+    def _validate_topics(self) -> list[str]:
+        """Check that topics are ones the question page offers, on files we have.
+
+        Returns:
+            List of error messages for unknown topics and links
+        """
+        file_topics = self.config.get("file_topics") or {}
+        links = self.config.get("download_urls") or []
+        used = [self.config.get("topics") or [], *file_topics.values()]
+        return [
+            f"Unknown topic '{topic}', expected one of: {', '.join(TOPICS)}"
+            for topics in used
+            for topic in topics
+            if topic not in TOPICS
+        ] + [
+            f"file_topics has a link that isn't in download_urls: {url}"
+            for url in file_topics
+            if url not in links
+        ]
 
     def _generate_document_id(self, url: str) -> str:
         """Generate the document ID used by every pipeline stage."""

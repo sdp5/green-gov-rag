@@ -144,8 +144,8 @@ class FAISSVectorStore(VectorStoreInterface):
             raise ValueError("Vector store not initialized.")
 
         # FAISS doesn't support native metadata filtering
-        # Retrieve more results and filter manually
-        fetch_k = k * 3 if metadata_filters else k
+        # Rank everything and filter manually, so that a match can't be missed
+        fetch_k = max(k, self.store.index.ntotal) if metadata_filters else k
         results = self.store.similarity_search(query, k=fetch_k)
 
         # Apply metadata filters

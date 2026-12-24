@@ -56,6 +56,7 @@ class StateLegislationSource(DocumentSource):
 
         # Check URLs
         errors.extend(self._validate_urls())
+        errors.extend(self._validate_topics())
 
         # Validate jurisdiction
         if self.config.get("jurisdiction") != "state":

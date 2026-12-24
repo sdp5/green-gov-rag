@@ -11,6 +11,7 @@ documents:
     jurisdiction: federal
     category: legislation
     topic: biodiversity
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -24,13 +25,18 @@ documents:
   - title: National Construction Code (NCC)
     source_url: https://ncc.abcb.gov.au/
     download_urls:
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-volume-one.pdf
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-volume-two.pdf
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-volume-three.pdf
-      - https://ncc.abcb.gov.au/system/files/ncc/ncc2022-abcb-housing-provisions.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-volume-one.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-volume-two.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-volume-three.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/ncc2022-abcb-housing-provisions.pdf
+      # The PDFs above are the text of 1 May 2023. These change it, up to 29 July 2025
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/NCC%202022%20Amdt%201%20v1.1.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2025/NCC%202022%20Amdt%202_0.pdf
+      - https://ncc.abcb.gov.au/sites/default/files/resources/2026/NCC%202022A2%20corrigendum%201.0.pdf
     jurisdiction: federal
     category: building
     topic: standards
+    topics: [planning, water, development]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -63,6 +69,7 @@ documents:
     jurisdiction: federal
     category: environment
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -106,6 +113,7 @@ documents:
     jurisdiction: federal
     category: environment
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -150,6 +158,7 @@ documents:
     jurisdiction: federal
     category: environment
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -193,6 +202,7 @@ documents:
     jurisdiction: federal
     category: environment
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -234,6 +244,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -276,6 +287,7 @@ documents:
     jurisdiction: federal
     category: policy
     topic: biodiversity
+    topics: [biodiversity, planning, vegetation, development]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -294,6 +306,7 @@ documents:
     jurisdiction: federal
     category: legislation
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -325,6 +338,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: biodiversity
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -342,6 +356,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -373,6 +388,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -404,6 +420,7 @@ documents:
     jurisdiction: federal
     category: legislation
     topic: carbon_credits
+    topics: [climate, emissions, vegetation]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -434,6 +451,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: carbon_credits
+    topics: [climate, emissions, vegetation]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -464,6 +482,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: renewable_energy
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -481,6 +500,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: water_efficiency
+    topics: [water]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -498,6 +518,7 @@ documents:
     jurisdiction: federal
     category: legislation
     topic: environment_protection
+    topics: [emissions, planning, water, development]
     region: Australia
     sovereign: true
     spatial_metadata:
@@ -515,6 +536,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: greenhouse_gases
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -549,6 +571,7 @@ documents:
     jurisdiction: federal
     category: environment
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -602,6 +625,7 @@ documents:
     jurisdiction: federal
     category: environment
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -652,6 +676,7 @@ documents:
     jurisdiction: federal
     category: regulation
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Australia
     sovereign: true
     esg_metadata:
@@ -716,6 +741,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: environmental_planning
+    topics: [biodiversity, planning, heritage, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -733,6 +759,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: biodiversity
+    topics: [biodiversity, planning, vegetation, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -750,6 +777,7 @@ documents:
     jurisdiction: state
     category: offsets
     topic: biodiversity
+    topics: [biodiversity, planning, vegetation, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -778,6 +806,7 @@ documents:
     jurisdiction: state
     category: planning
     topic: environmental_impact
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -795,6 +824,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: climate_change
+    topics: [climate, emissions]
     region: New South Wales
     sovereign: true
     esg_metadata:
@@ -825,6 +855,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: New South Wales
     sovereign: true
     esg_metadata:
@@ -853,6 +884,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: environmental_impact
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -868,6 +900,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: biodiversity
+    topics: [biodiversity, planning, vegetation, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -886,6 +919,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: environmental_planning
+    topics: [planning, heritage, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -903,6 +937,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: biodiversity
+    topics: [biodiversity, planning, vegetation, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -920,6 +955,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: environment_protection
+    topics: [climate, emissions, planning, water, development]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -937,6 +973,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: land_management
+    topics: [biodiversity, vegetation]
     region: New South Wales
     sovereign: true
     spatial_metadata:
@@ -958,6 +995,7 @@ documents:
     jurisdiction: state
     category: planning
     topic: land_use
+    topics: [climate, biodiversity, planning, water, heritage, vegetation, development]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -976,6 +1014,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: environment_protection
+    topics: [emissions, planning, water, development]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -994,6 +1033,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: climate_change
+    topics: [climate, emissions]
     region: Victoria
     sovereign: true
     esg_metadata:
@@ -1022,6 +1062,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: emissions_reporting
+    topics: [climate, emissions]
     region: Victoria
     sovereign: true
     esg_metadata:
@@ -1050,6 +1091,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: planning
+    topics: [planning, development]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -1083,6 +1125,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: planning
+    topics: [planning, development]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -1100,6 +1143,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: environment_protection
+    topics: [emissions, planning, water, development]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -1117,6 +1161,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: biodiversity
+    topics: [biodiversity, vegetation]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -1134,6 +1179,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: heritage
+    topics: [planning, heritage, development]
     region: Victoria
     sovereign: true
     spatial_metadata:
@@ -1155,6 +1201,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: environment_protection
+    topics: [emissions, planning, water, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1174,6 +1221,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: planning
+    topics: [planning, heritage, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1191,6 +1239,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: vegetation_management
+    topics: [biodiversity, planning, water, vegetation, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1209,6 +1258,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: environment_protection
+    topics: [emissions, planning, water, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1226,6 +1276,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: planning
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1243,6 +1294,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: vegetation_management
+    topics: [biodiversity, planning, vegetation, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1260,6 +1312,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: biodiversity
+    topics: [biodiversity]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1275,6 +1328,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: vegetation_management
+    topics: [biodiversity, planning, vegetation, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1290,6 +1344,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: development_assessment
+    topics: [planning, development]
     region: Queensland
     sovereign: true
     spatial_metadata:
@@ -1327,6 +1382,22 @@ documents:
     jurisdiction: state
     category: planning
     topic: planning
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0009/1482633/Greater-Adelaide-Regional-Plan-Version-GA2025-2-27-March-2025.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0011/656327/Eyre_and_Western_Region_Plan.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0003/656328/Far_North_Region_Plan.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0006/656331/Kangaroo_Island_Plan.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0007/656332/Limestone_Coast_Region_Plan.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0008/656333/Mid_North_Region_Plan.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0009/656334/Murray_and_Mallee_Region_Plan.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0011/656336/Yorke_Peninsula_Regional_Land_Use_Framework.pdf": [climate, biodiversity, planning, water, heritage, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0011/1112060/Guide-Verify-a-Land-Division-Consent.pdf?v=0.2.5": [planning, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0008/699029/Guide_-_Verify_a_Building_Consent.pdf?v=0.3.3": [planning, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0007/699028/Guide_-_Verify_a_Planning_and_Land_Division_Consent.pdf?v=0.4.2": [planning, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0007/681406/Guide-Issue-Development-Approval.pdf?v=0.4.2": [planning, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0011/699896/Guide_-_Assess_a_Planning_and_Land_Division_Consent.pdf?v=0.4.3": [planning, vegetation, development]
+      "https://plan.sa.gov.au/__data/assets/pdf_file/0004/684004/Guide-Make-a-decision-on-an-assessed-consent.pdf?v=0.5.4": [planning, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1347,6 +1418,9 @@ documents:
     jurisdiction: state
     category: legislation
     topic: environment_protection
+    topics: [climate, emissions, planning, water, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/a/national%20environment%20protection%20council%20(south%20australia)%20act%201995/2008.06.04_(2003.12.20)/1995.1.auth.pdf": [emissions, biodiversity, planning, heritage, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1366,6 +1440,9 @@ documents:
     jurisdiction: state
     category: regulation
     topic: planning_development
+    topics: [planning, water, heritage, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/r/planning%20development%20and%20infrastructure%20(accredited%20professionals)%20regulations%202019/current/2019.11.auth.pdf": [planning, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1387,6 +1464,11 @@ documents:
     jurisdiction: state
     category: regulation
     topic: vegetation_management
+    topics: [biodiversity, planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/a/native%20vegetation%20act%201991/current/1991.16.auth.pdf": [biodiversity, planning, vegetation, development]
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/r/native%20vegetation%20regulations%202017/current/2017.15.auth.pdf": [biodiversity, planning, vegetation, development]
+      "https://cdn.environment.sa.gov.au/greenadelaide/images/1076678-GA-Urban-Greening-Strategy-2025-V20-WEB.pdf?utm_source=web&utm_medium=download&utm_campaign=launch&utm_id=ugs": [climate, biodiversity, planning, water, vegetation, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1406,6 +1488,10 @@ documents:
     jurisdiction: state
     category: regulation
     topic: climate_heritage
+    topics: [climate, emissions, planning, heritage, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/a/climate%20change%20and%20greenhouse%20emissions%20reduction%20act%202007/current/2007.22.auth.pdf": [climate, emissions]
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/a/heritage%20places%20act%201993/current/1993.56.auth.pdf": [planning, heritage, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1424,6 +1510,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: water_management
+    topics: [water, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1442,6 +1529,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: building_compliance
+    topics: [development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1481,6 +1569,11 @@ documents:
     jurisdiction: state
     category: regulation
     topic: land_management
+    topics: [biodiversity, planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/a/crown%20land%20management%20act%202009/current/2009.20.auth.pdf": [planning, development]
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/r/natural%20resources%20management%20(central%20adelaide%20-%20prescribed%20wells%20area)%20regulations%202007/current/2007.164.auth.pdf": [water, development]
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/r/electricity%20(principles%20of%20vegetation%20clearance)%20regulations%202021/2021.08.31_(2021.08.12)/2021.114.auth.pdf": [planning, vegetation, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1500,6 +1593,10 @@ documents:
     jurisdiction: state
     category: regulation
     topic: environmental_management
+    topics: [climate, planning, water, heritage, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/a/coast%20protection%20act%201972/current/1972.49.auth.pdf": [climate, planning, water, development]
+      "https://www.legislation.sa.gov.au/__legislation/lz/c/r/aboriginal%20heritage%20regulations%202017/current/2017.291.auth.pdf": [planning, heritage, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1519,6 +1616,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: planning_transitional
+    topics: [planning, water, heritage, vegetation, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1552,6 +1650,7 @@ documents:
     jurisdiction: state
     category: planning
     topic: land_use
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1567,6 +1666,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: environment_protection
+    topics: [climate, emissions, planning, water, development]
     region: South Australia
     sovereign: true
     spatial_metadata:
@@ -1587,6 +1687,10 @@ documents:
     jurisdiction: local
     category: development_plan
     topic: zoning
+    topics: [planning, water, heritage, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://d31atr86jnqrq2.cloudfront.net/docs/guidelines-adelaide-park-lands-buildings.pdf": [biodiversity, planning, water, heritage, vegetation, development]
+      "https://d31atr86jnqrq2.cloudfront.net/docs/uec-lighting-electrical-design.pdf": [planning, development]
     region: City of Adelaide
     sovereign: true
     spatial_metadata:
@@ -1607,6 +1711,12 @@ documents:
     jurisdiction: local
     category: planning
     topic: sustainable_development
+    topics: [climate, emissions, planning, heritage, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.npsp.sa.gov.au/files/12454_corporate_emissions_reduction_plan_2020-2030.pdf": [climate, emissions]
+      "https://www.npsp.sa.gov.au/files/23314_cityplan_2030_update_2024_publication_final_for_web_22_october_2024_a987897.pdf": [climate, emissions, biodiversity, planning, water, heritage, vegetation, development]
+      "https://www.npsp.sa.gov.au/files/17787_built_heritage_strategy_2022_september_update_final_for_web_23_october_2023_a491823.pdf": [planning, heritage, development]
+      "https://www.npsp.sa.gov.au/files/3265_city_wide_cycling_plan_dec_2013.pdf": [planning, development]
     region: Norwood Payneham St Peters
     sovereign: true
     spatial_metadata:
@@ -1629,6 +1739,11 @@ documents:
     jurisdiction: local
     category: environment
     topic: sustainable_development
+    topics: [climate, emissions, biodiversity, planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.unley.sa.gov.au/files/assets/public/v/1/environment-hub/climate-and-energy-plan-2023.pdf": [climate, emissions]
+      "https://www.unley.sa.gov.au/files/assets/public/v/4/council/about-the-council/city-of-unley-tree-strategy-2020.pdf": [climate, biodiversity, planning, vegetation, development]
+      "https://www.unley.sa.gov.au/files/assets/public/v/1/council/about-the-council/unley-walking-and-cycling-plan-2022-2027.pdf": [planning, development]
     region: City of Unley
     sovereign: true
     spatial_metadata:
@@ -1648,6 +1763,10 @@ documents:
     jurisdiction: local
     category: planning
     topic: development_plan
+    topics: [planning, heritage, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.burnside.sa.gov.au/files/assets/public/v/1/environment-amp-sustainability/trees/urban-tree-strategy/dept-planning-regulated-and-significant-trees-overview.pdf": [planning, vegetation, development]
+      "https://www.burnside.sa.gov.au/files/assets/public/v/2/environment-amp-sustainability/trees/trees-amp-development-faqs/trees-development-faqs.pdf": [planning, vegetation, development]
     region: City of Burnside
     sovereign: true
     spatial_metadata:
@@ -1667,6 +1786,10 @@ documents:
     jurisdiction: local
     category: planning
     topic: development_guidelines
+    topics: [planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.westtorrens.sa.gov.au/files/sharedassets/public/v/1/objective-digitalpublications/external-website/fact-sheets/finished-floor-level-and-flood-protection-fact-sheet.pdf": [planning, water, development]
+      "https://www.westtorrens.sa.gov.au/files/sharedassets/public/v/1/objective-digitalpublications/external-website/fact-sheets/site-works-and-drainage-plan-fact-sheet.pdf": [planning, water, development]
     region: City of West Torrens
     sovereign: true
     spatial_metadata:
@@ -1686,6 +1809,10 @@ documents:
     jurisdiction: local
     category: planning
     topic: sustainable_development
+    topics: [climate, emissions, biodiversity, planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.marion.sa.gov.au/assets/sp/Documents-Policies/Tree-Management-Policy.pdf": [biodiversity, planning, vegetation, development]
+      "https://www.marion.sa.gov.au/assets/sp/City-of-Marion-Coastal-Climate-Change-Adaptation-Study-2018.pdf": [climate, biodiversity, planning, water, vegetation, development]
     region: City of Marion
     sovereign: true
     spatial_metadata:
@@ -1707,6 +1834,10 @@ documents:
     jurisdiction: local
     category: planning
     topic: sustainable_development
+    topics: [climate, emissions, biodiversity, planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.onkaparingacity.com/files/sharedassets/public/v/1/agendas-and-minutes/resilient_south_adaptation_plan_small.pdf": [climate, biodiversity, planning, water, vegetation, development]
+      "https://www.onkaparingacity.com/files/assets/public/environment/climate-change-snapshot-2023.pdf": [climate, emissions]
     region: City of Onkaparinga
     sovereign: true
     spatial_metadata:
@@ -1727,6 +1858,10 @@ documents:
     jurisdiction: local
     category: environment
     topic: sustainable_development
+    topics: [climate, biodiversity, planning, water, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.salisbury.sa.gov.au/assets/downloads/Policies/Tree-Management-Policy.pdf": [biodiversity, planning, vegetation, development]
+      "https://www.salisbury.sa.gov.au/assets/downloads/Salisbury-Plus/Downloads/SalisburyPlus-Economic-Development-and-Growth-Strategy-WEB-Aug-2025.pdf": [planning, water, development]
     region: City of Salisbury
     sovereign: true
     spatial_metadata:
@@ -1747,6 +1882,10 @@ documents:
     jurisdiction: local
     category: planning
     topic: sustainable_development
+    topics: [climate, emissions, biodiversity, planning, water, heritage, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.holdfast.sa.gov.au/assets/general-downloads/Council/Strategy-and-plans/1809-CoHB-Open-Space-Strategy_v11FA_digital.pdf": [climate, biodiversity, planning, water, vegetation, development]
+      "https://www.holdfast.sa.gov.au/assets/general-downloads/Council/Strategy-and-plans/Arts-Culture-Strategy.pdf": [planning, heritage, development]
     region: City of Holdfast Bay
     sovereign: true
     spatial_metadata:
@@ -1764,6 +1903,7 @@ documents:
     jurisdiction: local
     category: planning
     topic: sustainable_development
+    topics: [planning, vegetation, development]
     region: City of Tea Tree Gully
     sovereign: true
     spatial_metadata:
@@ -1784,6 +1924,10 @@ documents:
     jurisdiction: local
     category: planning
     topic: sustainable_development
+    topics: [biodiversity, planning, vegetation, development]
+    file_topics:  # where a file differs from the entry
+      "https://cdn.playford.sa.gov.au/general-downloads/Council-Documents/Urban-Tree-Strategy-2022.pdf": [climate, biodiversity, planning, vegetation, development]
+      "https://cdn.playford.sa.gov.au/general-downloads/Policy-Documents/SC-SP_1810_OpenSpaceStrategy2018-28.pdf": [biodiversity, planning, water, vegetation, development]
     region: City of Playford
     sovereign: true
     spatial_metadata:
@@ -1802,6 +1946,9 @@ documents:
     jurisdiction: federal
     category: planning
     topic: airport_development
+    topics: [climate, emissions, biodiversity, planning, water, heritage, development]
+    file_topics:  # where a file differs from the entry
+      "https://corporate.adelaideairport.com.au/media/aoihzh1y/master-plan-chapter-4-planning-framework.pdf": [planning, development]
     region: Adelaide Airport (West Torrens)
     sovereign: true
     spatial_metadata:
@@ -1823,6 +1970,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: environment_protection
+    topics: [emissions, biodiversity, planning, water, vegetation, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1840,6 +1988,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: planning
+    topics: [planning, heritage, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1857,6 +2006,7 @@ documents:
     jurisdiction: state
     category: legislation
     topic: biodiversity
+    topics: [biodiversity, vegetation]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1875,6 +2025,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: environment_protection
+    topics: [emissions, planning, water, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1892,6 +2043,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: planning
+    topics: [planning, heritage, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1909,6 +2061,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: biodiversity
+    topics: [biodiversity, vegetation]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1926,6 +2079,7 @@ documents:
     jurisdiction: state
     category: regulation
     topic: vegetation_management
+    topics: [biodiversity, planning, water, vegetation, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1943,6 +2097,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: environmental_assessment
+    topics: [biodiversity, planning, water, heritage, vegetation, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1958,6 +2113,7 @@ documents:
     jurisdiction: state
     category: guidelines
     topic: vegetation_clearance
+    topics: [biodiversity, planning, vegetation, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -1979,6 +2135,10 @@ documents:
     jurisdiction: state
     category: policy
     topic: planning
+    topics: [planning, water, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.wa.gov.au/system/files/2021-06/SPP_2-5_Rural_Planning.pdf": [emissions, biodiversity, planning, water, vegetation, development]
+      "https://www.wa.gov.au/system/files/2022-07/SPP_4.1-Industrial-Interface-July-2022_0.pdf": [emissions, planning, water, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:
@@ -2001,6 +2161,10 @@ documents:
     jurisdiction: state
     category: policy
     topic: planning
+    topics: [planning, water, development]
+    file_topics:  # where a file differs from the entry
+      "https://www.wa.gov.au/system/files/2021-07/OP_1-1_Subdivision_of_Land.pdf": [planning, water, heritage, vegetation, development]
+      "https://www.wa.gov.au/system/files/2024-05/op_policy_2.2_residential_subdivision-31may24-active_0.pdf": [planning, water, heritage, vegetation, development]
     region: Western Australia
     sovereign: true
     spatial_metadata:

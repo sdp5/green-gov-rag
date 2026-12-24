@@ -130,6 +130,7 @@ class EnhancedETLPipeline:
                 # Add file_id to metadata for citation verification
                 metadata_with_file_id = base_metadata.copy()
                 metadata_with_file_id["file_id"] = file_id
+                metadata_with_file_id["topics"] = source.get_file_topics(url)
                 metadata_with_file_id[
                     "document_id"
                 ] = file_id  # Alias for backward compatibility

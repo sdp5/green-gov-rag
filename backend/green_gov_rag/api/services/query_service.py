@@ -19,7 +19,7 @@ from green_gov_rag.config import settings
 from green_gov_rag.models import QueryHistory
 from green_gov_rag.models.base import engine
 from green_gov_rag.rag.agent_tools import RAGAgent
-from green_gov_rag.types import TOPIC_MAPPING, AustralianState
+from green_gov_rag.rag.search_scope import PlaceNeeded, build_filters
 
 logger = logging.getLogger(__name__)
 
@@ -82,7 +82,7 @@ class QueryService:
 
         Args:
             query: User query
-            region: Region filter (state/territory or LGA name)
+            region: State or territory. A council name also works
             lgas: LGA names list (takes priority over region)
             jurisdiction: Jurisdiction filter
             topics: Topic filters
@@ -94,116 +94,56 @@ class QueryService:
         """
         start_time = time.time()
 
-        # Normalize region abbreviation to full name using AustralianState enum
-        normalized_region = None
-        if region:
-            try:
-                # Try to parse as state abbreviation (e.g., 'SA' -> 'South Australia')
-                state = AustralianState.from_name(region)
-                normalized_region = state.full_name
-            except ValueError:
-                # If not a valid state, use the region as-is (could be LGA name)
-                normalized_region = region
-
-        # Normalize jurisdiction to lowercase (data stores: federal, state, local)
-        normalized_jurisdiction = None
-        if jurisdiction:
-            normalized_jurisdiction = jurisdiction.lower()
-
-        # Normalize topics - map user-friendly names to internal topic codes
-        normalized_topics = None
-        if topics:
-            # Collect all mapped topics
-            mapped_topics = []
-            for user_topic in topics:
-                topic_key = user_topic.lower()
-                if topic_key in TOPIC_MAPPING:
-                    # Use the mapping
-                    mapped_topics.extend(TOPIC_MAPPING[topic_key])
-                else:
-                    # If no mapping, use as-is with underscores (might be exact match)
-                    mapped_topics.append(topic_key.replace(" ", "_"))
-            # Remove duplicates
-            normalized_topics = list(set(mapped_topics)) if mapped_topics else None
-
-        # Normalize LGAs - handle conflicts with region filter (Option B: Use LGAs, log warning)
-        normalized_lgas = None
-        if lgas:
-            # Normalize LGA names - try both with and without common prefixes
-            # Data in Qdrant may have "City of Adelaide" while user selects "Adelaide"
-            normalized_lgas = []
-            for lga in lgas:
-                lga_clean = lga.strip()
-                # Add both the original name and variants with common prefixes
-                variants = [lga_clean]
-
-                # If the name doesn't have a prefix, add variants with prefixes
-                has_prefix = any(
-                    lga_clean.startswith(p)
-                    for p in ["City of ", "Shire of ", "Town of ", "District of "]
-                )
-                if not has_prefix:
-                    variants.extend(
-                        [
-                            f"City of {lga_clean}",
-                            f"Shire of {lga_clean}",
-                            f"Town of {lga_clean}",
-                            f"District of {lga_clean}",
-                        ]
-                    )
-
-                # Add all variants for OR matching
-                normalized_lgas.extend(variants)
-
-            # Check for conflict between region and lgas
-            if normalized_region:
-                # Log warning if user specified both region and LGAs
-                logger.warning(
-                    f"Both region='{normalized_region}' and lgas={lgas} specified. "
-                    f"Using LGA filter (takes priority). Both will be returned in filters_applied."
-                )
-
-        # Determine if we should use auto-location extraction
-        # DISABLED for now: auto-location can be too narrow and filter out results
-        # when document coverage is limited. Re-enable once we have better coverage.
-        # TODO: Make this configurable via settings.enable_auto_location
-        # Use auto-location when:
-        # 1. No explicit LGAs provided, AND
-        # 2. No explicit region provided, AND
-        # 3. Query might contain location information
-        use_auto_location = (
-            False  # Disabled: was: not normalized_lgas and not normalized_region
-        )
-
-        # Build metadata filters
-        metadata_filters: dict[str, str | list[str]] = {}
-        # LGAs take priority over region for filtering
-        if normalized_lgas:
-            metadata_filters["lga_names"] = normalized_lgas
-            # Also include region in filters_applied for transparency
-            if normalized_region:
-                metadata_filters["region_specified"] = normalized_region
-        elif normalized_region:
-            # No LGAs specified, use region filter
-            metadata_filters["region"] = normalized_region
-
-        if normalized_jurisdiction:
-            metadata_filters["jurisdiction"] = normalized_jurisdiction
-        if normalized_topics:
-            metadata_filters["topic"] = (
-                normalized_topics[0]
-                if len(normalized_topics) == 1
-                else normalized_topics
+        def refuse(rail: str, message: str, filters: dict) -> QueryResponse:
+            """Reply without an answer, and record the question."""
+            response_time = (time.time() - start_time) * 1000
+            query_id = self._save_query_history(
+                query=query,
+                answer=message,
+                region_filter=region,
+                jurisdiction_filter=jurisdiction,
+                topic_filter=",".join(topics) if topics else None,
+                metadata_filters=filters,
+                sources=[],
+                response_time_ms=response_time,
+                session_id=session_id,
+                ip_address=ip_address,
+                user_agent=user_agent,
+                referer=referer,
+            )
+            return QueryResponse(
+                query=query,
+                answer=message,
+                sources=[],
+                filters_applied=filters,
+                response_time_ms=response_time,
+                query_id=query_id,
+                guardrail_blocked=True,
+                guardrail=rail,
             )
 
+        try:
+            metadata_filters = build_filters(region, lgas, jurisdiction, topics)
+        except PlaceNeeded as error:
+            return refuse("place_needed", str(error), {})
+
         # Phase 1: Retrieve documents (always happens)
-        # Use auto-location if no explicit location filters provided
+        # Places named only in the question aren't used yet: the lookup is too narrow
         context, sources = self.rag_agent.retrieve(
             query=query,
             metadata_filters=metadata_filters or None,
             k=max_sources,
-            use_auto_location=use_auto_location,
+            use_auto_location=False,
         )
+        if not sources:
+            # Without rules to work from, the model would answer from memory
+            message = (
+                "We have no rules for these choices, so there is nothing to answer "
+                "from. Try another topic, or remove a filter."
+                if metadata_filters
+                else "We have no rules loaded, so there is nothing to answer from."
+            )
+            return refuse("no_live_source", message, metadata_filters)
 
         # Phase 2: Check cache before expensive LLM generation
         cache_hit = False

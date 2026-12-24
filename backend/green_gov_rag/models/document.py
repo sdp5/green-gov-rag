@@ -183,7 +183,7 @@ class DocumentFile(SQLModel, table=True):
     file_metadata: Optional[dict] = Field(
         default=None,
         sa_column=Column(JSON),
-        description="File-specific metadata (page count, format, etc.)",
+        description="File-specific metadata, such as its topics",
     )
 
     # Processing status

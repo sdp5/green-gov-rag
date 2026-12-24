@@ -69,8 +69,6 @@ dependencies = [
 requires-python = "~=3.12.3"
 
 [project.optional-dependencies]
-# Local embedding models (HuggingFace sentence-transformers + FAISS)
-# Pulls in torch (~530MB) — not needed when using Azure OpenAI embeddings + Qdrant
 # Needed by `etl parse` for any PDF, in fast mode too. Pulls in torch and onnxruntime.
 pdf = [
     "unstructured[pdf] ~= 0.16.0",

@@ -134,6 +134,9 @@ def test_every_kind_of_source_passes_the_strategy_on(jurisdiction, category):
         "category": category,
         "topic": "emissions_reporting",
         "parsing_strategy": "hi_res",
+        "esg_metadata": {"frameworks": ["NGER"]},
+        "spatial_metadata": {"state": "SA"},
     }
-    source = DocumentSourceFactory().create_source(entry)
-    assert source.get_metadata()["parsing_strategy"] == "hi_res"
+    metadata = DocumentSourceFactory().create_source(entry).get_metadata()
+    for key in ("parsing_strategy", "esg_metadata", "spatial_metadata"):
+        assert metadata[key] == entry[key]

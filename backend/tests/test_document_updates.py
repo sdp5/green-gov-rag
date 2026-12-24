@@ -10,6 +10,9 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
+import sys
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -21,10 +24,12 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from qdrant_client import QdrantClient
 from sqlmodel import Session, SQLModel, create_engine, select
 from typer.testing import CliRunner
+from unstructured.documents.elements import Text
 
 from green_gov_rag import cli
 from green_gov_rag.config import settings
 from green_gov_rag.etl import db_writer
+from green_gov_rag.etl.parsers import unstructured_parser
 from green_gov_rag.etl.sources.factory import DocumentSourceFactory
 from green_gov_rag.etl.storage_adapter import ETLStorageAdapter
 from green_gov_rag.models import Chunk, DocumentFile
@@ -719,3 +724,117 @@ def test_workers_must_be_positive():
     result = CliRunner().invoke(cli.app, ["etl", "parse", "--workers", "0"])
     assert result.exit_code == 2
     assert "not in the range" in result.output
+
+
+URL_PDF = "https://example.gov.au/plan.pdf"
+
+
+@pytest.fixture()
+def one_pdf(pipeline):
+    """A pipeline with one downloaded PDF."""
+    pipeline.site.pages = {URL_PDF: pdf("Read by the simpler parser.")}
+    pipeline.configure(entry(URL_PDF))
+    pipeline.ingest()
+    return pipeline
+
+
+@pytest.fixture()
+def modes(monkeypatch):
+    """Replace the main PDF parser, and list the modes it was asked for."""
+    used = []
+
+    def partition(*_, strategy, **__):
+        used.append(strategy)
+        return [Text(f"Read in {strategy} mode.")]
+
+    monkeypatch.setattr(unstructured_parser, "partition_pdf", partition)
+    return used
+
+
+def test_parse_again_in_another_mode(one_pdf, modes):
+    """The second command would otherwise skip the document and do nothing."""
+    one_pdf.run("etl", "parse")
+    one_pdf.run("etl", "parse", "--accurate")
+    assert modes == ["fast", "hi_res"]
+    assert "Skipped 1" in one_pdf.run("etl", "parse", "--accurate")
+    assert modes == ["fast", "hi_res"]
+
+
+def test_a_new_parsing_strategy_reaches_the_chunks(one_pdf, modes):
+    """The file is the same, so its hash alone can't show the change."""
+    one_pdf.run("etl", "parse")
+    one_pdf.run("etl", "chunk")
+    one_pdf.configure(entry(URL_PDF, parsing_strategy="hi_res"))
+    one_pdf.run("etl", "ingest", "--config", str(one_pdf.config), "--refresh-metadata")
+    one_pdf.run("etl", "parse")
+    one_pdf.run("etl", "chunk")
+    [key] = one_pdf.adapter.list_files_by_prefix("chunks/", suffix="_chunks.json")
+    [chunk] = one_pdf.adapter.read_json(key)
+    assert chunk["content"] == "Read in hi_res mode."
+
+
+@pytest.mark.parametrize("workers", ["1", "2"])
+def test_the_simpler_parser_is_only_a_stopgap(one_pdf, modes, monkeypatch, workers):
+    """After a passing problem, the next run must use the main parser."""
+
+    def fail(*_, **__):
+        raise MemoryError
+
+    with monkeypatch.context() as patched:
+        patched.setattr(unstructured_parser, "partition_pdf", fail)
+        output = one_pdf.run("etl", "parse", "--workers", workers)
+    assert "1 document(s) read by the simpler parser" in output
+    assert "simpler parser." in parsed(one_pdf)[URL_PDF][0]["content"]
+
+    assert "simpler" not in one_pdf.run("etl", "parse", "--workers", workers)
+    assert parsed(one_pdf)[URL_PDF][0]["content"] == "Read in fast mode."
+
+
+def test_output_that_was_not_saved_is_a_failure(one_pdf, monkeypatch):
+    """Some storage errors have no message, and nothing may look finished."""
+    write_json = ETLStorageAdapter.write_json
+
+    def fail(self, key, data):
+        if key.endswith("_parsed.json"):
+            raise OSError
+        write_json(self, key, data)
+
+    monkeypatch.setattr(ETLStorageAdapter, "write_json", fail)
+    result = CliRunner().invoke(cli.app, ["etl", "parse"])
+    assert result.exit_code == 1
+    assert "OSError" in result.output
+    assert one_pdf.adapter.list_files_by_prefix("processed/") == []
+
+
+def test_ctrl_c_stops_the_workers(tmp_path):
+    """Otherwise every waiting document is still parsed, without a word."""
+    log = tmp_path / "log"
+    log.touch()
+    script = f"""
+import time
+from green_gov_rag import cli
+
+def parse(key, _):
+    with open({str(log)!r}, "a") as file:
+        print(key, file=file)
+    time.sleep(1)
+
+cli._parse_document = parse
+list(cli._parse_in_parallel([str(n) for n in range(20)], None, 2))
+"""
+    process = subprocess.Popen(  # noqa: S603
+        [sys.executable, "-c", script],
+        env={**os.environ, "DEBUG": "true"},
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    try:
+        while not log.read_text():
+            assert process.poll() is None, "the script failed to start"
+            time.sleep(0.05)
+        os.killpg(process.pid, signal.SIGINT)
+        assert process.wait(timeout=15) != 0
+    finally:
+        if process.poll() is None:
+            os.killpg(process.pid, signal.SIGKILL)
+    assert len(log.read_text().split()) <= 4

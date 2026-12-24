@@ -238,3 +238,13 @@ class TestFallback:
         assert "permit" in elements[0]["content"]
         for detail in ("flood-map.pdf", "hi_res", "no OCR"):
             assert detail in caplog.text
+
+    def test_no_parser_can_read_it(self, tmp_path):
+        """An empty result would look like a document without text."""
+        simpler = "green_gov_rag.etl.parsers.pdf_parser.StructuredPDFParser"
+        with patch(
+            f"{self.PARSER}.partition_pdf", side_effect=OSError("no OCR")
+        ), patch(simpler, side_effect=OSError("damaged")), pytest.raises(
+            RuntimeError, match=r"(?s)no OCR.*damaged"
+        ):
+            self._parse(tmp_path)

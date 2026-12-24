@@ -93,6 +93,7 @@ class HierarchicalPDFParser:
         """
         self.default_strategy = default_strategy
         self.enable_classifier = enable_classifier
+        self.fell_back = False  # whether the last document needed the backup parser
 
     def parse_with_structure(
         self,
@@ -123,6 +124,7 @@ class HierarchicalPDFParser:
         """
         pdf_path = Path(pdf_path)
         base_metadata = base_metadata or {}
+        self.fell_back = False
 
         classification = self._resolve_strategy(
             pdf_path, strategy_override, base_metadata
@@ -169,6 +171,7 @@ class HierarchicalPDFParser:
                 classification.strategy.value,
                 e,
             )
+            self.fell_back = True
             try:
                 from green_gov_rag.etl.parsers.pdf_parser import StructuredPDFParser
 

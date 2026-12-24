@@ -261,7 +261,7 @@ requests.exceptions.HTTPError: 404 Client Error
 
 **Symptoms**:
 ```
-PDF parser can't load (No module named 'pdfminer')
+PDF parser can't load (No module named 'docling')
 ```
 
 **Cause**: The PDF packages aren't installed. The backend image leaves them out.
@@ -272,13 +272,11 @@ pip install -e ".[pdf]"                                    # on your computer
 docker-compose run --rm etl greengovrag-cli etl parse      # in Docker
 ```
 
-Accurate mode also needs the system packages `tesseract-ocr` and `poppler-utils`.
-
 ### PDF Parsing Errors
 
 **Symptoms**:
 ```
-unstructured.errors.PartitionError: Failed to parse PDF
+No parser can read this PDF.
 ```
 
 **Cause**: Corrupted PDF or unsupported format
@@ -287,9 +285,6 @@ unstructured.errors.PartitionError: Failed to parse PDF
 ```bash
 # Check PDF is valid
 file document.pdf
-
-# Try different parser strategy
-UNSTRUCTURED_STRATEGY=fast  # Options: hi_res, fast, auto
 
 # Skip problematic document
 # Edit configs/documents_config.yml to exclude

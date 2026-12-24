@@ -11,7 +11,7 @@ GreenGovRAG implements **legal-grade citation metadata** following 2025 industry
 ### 1. Hierarchical PDF Parsing
 **File**: `green_gov_rag/etl/parsers/layout_parser.py`
 
-Uses LLMSherpa LayoutPDFReader to extract:
+Uses Docling to extract:
 
 - Section hierarchy (chapters → sections → subsections)
 - Page numbers and page ranges
@@ -305,7 +305,7 @@ display = CitationFormatter.format_section_hierarchy_display([
 - **ISSB Standards**: IFRS S1/S2 climate disclosure standards
 - **GHG Protocol**: Corporate accounting and reporting standard
 - **Elasticsearch Geospatial RAG**: Hybrid search pattern
-- **LLMSherpa**: Intelligent PDF layout parsing
+- **Docling**: PDF layout and table parsing
 
 ---
 

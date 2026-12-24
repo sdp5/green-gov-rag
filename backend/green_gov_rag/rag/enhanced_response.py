@@ -74,7 +74,7 @@ class Citation:
             Formatted section path string
 
         """
-        # Check for hierarchical metadata from LayoutPDFReader
+        # Check for hierarchical metadata from the PDF parser
         section_path = self.metadata.get("section_path")
         if section_path:
             return section_path

@@ -50,9 +50,9 @@ dependencies = [
     "pgvector ~= 0.3.6",
     "psycopg2-binary ~= 2.9.10",
     "pydantic ~= 2.11.10",
-    "pydantic-settings ~= 2.11.0",
+    "pydantic-settings ~= 2.14",
     "PyMuPDF ~= 1.26.4",
-    "python-dotenv ~= 1.1.1",
+    "python-dotenv ~= 1.2.2",
     "PyYAML ~= 6.0.3",
     "redis ~= 5.0.8",
     "scikit-learn ~= 1.7.2",
@@ -62,20 +62,19 @@ dependencies = [
     "sqlalchemy ~= 2.0.44",
     # 0.0.45 rejects datetimes without a timezone, which the models still use
     "sqlmodel ~= 0.0.27, < 0.0.45",
-    "typer ~= 0.16.1",
-    "unstructured ~= 0.16.0",
+    "typer ~= 0.19.2",
     "uvicorn[standard] ~= 0.35.0",
 ]
 requires-python = "~=3.12.3"
 
 [project.optional-dependencies]
-# Needed by `etl parse` for any PDF, in fast mode too. Pulls in torch and onnxruntime.
+# Needed by `etl parse` for any PDF. Pulls in torch.
 pdf = [
-    "unstructured[pdf] ~= 0.16.0",
+    "docling ~= 2.159",
 ]
 
 # Local/heavy deps: HuggingFace embeddings, FAISS and PDF parsing.
-# Pulls in torch (~530MB), sentence-transformers, onnxruntime.
+# Pulls in torch (~530MB) and sentence-transformers.
 # Not needed by the API when using Azure OpenAI embeddings.
 local = [
     "faiss-cpu ~= 1.11.0",

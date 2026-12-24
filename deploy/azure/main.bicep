@@ -627,7 +627,7 @@ resource etlJob 'Microsoft.App/jobs@2023-05-01' = {
           command: [
             '/bin/sh'
             '-c'
-            's=0; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; greengovrag-cli etl parse --fast || s=1; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 --mode delta || s=1; greengovrag-cli db load-chunks || s=1; greengovrag-cli rag index --vector-store qdrant --collection greengovrag || s=1; exit $s'
+            's=0; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; greengovrag-cli etl parse || s=1; greengovrag-cli etl chunk --mode delta || s=1; greengovrag-cli db load-chunks || s=1; greengovrag-cli rag index --vector-store qdrant --collection greengovrag || s=1; exit $s'
           ]
           env: [
             {

@@ -51,18 +51,20 @@ Turn downloaded PDF and HTML files into structured JSON.
 
 | Option | Meaning | Default |
 |---|---|---|
-| `--fast` / `--accurate` | `--accurate` is slower but better for tables and columns | `--fast` |
 | `--workers`, `-w` | Documents to parse at once | 1 |
 
-Documents already parsed are skipped, unless the file, its metadata or the mode has changed.
-After a config change, run `etl ingest --refresh-metadata` first. `parsing_strategy` in the
-config wins over `--fast` and `--accurate`.
+Documents already parsed are skipped, unless the file, its metadata or the parser has changed.
+After a config change, run `etl ingest --refresh-metadata` first.
 
-If the main PDF parser fails on a document, a simpler one is used. The command lists these
+PDFs are read by Docling, on your own computer. It downloads its models the first time, or
+reads them from the folder in `DOCLING_ARTIFACTS_PATH`. Expect one to two seconds a page.
+Pages that are only a scanned image are skipped, as text recognition is off.
+
+If Docling fails on a document, a simpler one is used. The command lists these
 documents and tries them again next time.
 
-Each worker needs about 1 GB of memory with `--fast`. Accurate mode used 1.5 GB on a few
-pages, even when only `parsing_strategy` asks for it, so measure it before using several.
+Each worker needs up to 3 GB of memory. Several workers share the processors, so more of them
+helps only up to the number of documents and spare memory you have.
 If a worker is killed, the command carries on with the other documents, names the one that
 failed and exits with an error.
 
@@ -72,8 +74,8 @@ Split parsed documents into chunks.
 
 | Option | Meaning | Default |
 |---|---|---|
-| `--chunk-size`, `-s` | Chunk size in characters | 1000 |
-| `--chunk-overlap` | Overlap in characters | 100 |
+| `--chunk-size`, `-s` | Characters in a chunk. Headings, and the line before a table, can add to it | 1000 |
+| `--chunk-overlap` | Characters repeated when a single long paragraph, item or row is split | 100 |
 | `--mode`, `-m` | `full` (everything), `delta` (skip unchanged) or `auto` | `auto` |
 | `--force`, `-f` | Chunk again even if output exists | off |
 

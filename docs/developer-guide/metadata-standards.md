@@ -6,7 +6,7 @@ Industry-standard metadata for legal/regulatory RAG with ESG and geospatial capa
 
 | Component | Description |
 |-----------|-------------|
-| Hierarchical PDF Parsing | LLMSherpa-based section extraction with page tracking |
+| Hierarchical PDF Parsing | Docling-based section extraction with page tracking |
 | ESG Metadata | NGER/ISSB-compliant emission tracking |
 | Spatial Metadata | LGA-aware filtering with ABS codes |
 | Enhanced Chunking | Hierarchy-preserving text splitting |
@@ -107,8 +107,8 @@ spatial_metadata:
 
 ### Features
 - Preserves all hierarchical metadata
-- Creates unique chunk IDs across sub-chunks
-- Tracks sub-chunk position within sections
+- Joins the pieces of a section, and starts each chunk with its headings
+- Numbers the chunks of a document in order
 
 ### Usage
 
@@ -235,7 +235,7 @@ results = vector_store.similarity_search(
 
 ## Files Modified
 
-1. `pyproject.toml` - Added llmsherpa dependency
+1. `pyproject.toml` - Added docling dependency
 2. `green_gov_rag/etl/parsers/layout_parser.py` - NEW
 3. `green_gov_rag/etl/chunker.py` - Added chunk_with_hierarchy()
 4. `green_gov_rag/etl/ingest.py` - ESG/spatial metadata support

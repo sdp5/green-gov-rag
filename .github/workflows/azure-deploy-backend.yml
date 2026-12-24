@@ -6,7 +6,6 @@ on:
     paths:
       - 'backend/**'
       - 'deploy/docker/backend.Dockerfile'
-      - 'deploy/docker/download_pdf_models.py'
       - 'deploy/azure/**'
       - '.github/workflows/azure-deploy-backend.yml'
   workflow_dispatch:

@@ -645,27 +645,6 @@ class CloudProvider(str, Enum):
 # ============================================================================
 
 
-class PDFParserStrategy(str, Enum):
-    """Unstructured.io PDF parsing strategies."""
-
-    HI_RES = "hi_res"  # High resolution (slower, more accurate)
-    FAST = "fast"  # Fast processing (lower accuracy)
-    AUTO = "auto"  # Automatic selection (let classifier decide)
-    ADI = "adi"  # Azure Document Intelligence (not yet implemented)
-
-
-@dataclass
-class PDFClassificationResult:
-    """Result of PDF complexity classification."""
-
-    strategy: PDFParserStrategy
-    extract_images: bool = False
-    confidence: float = 1.0
-    signals: dict[str, float] = field(default_factory=dict)
-    # "classifier" | "config" | "cli"
-    override_source: str = "classifier"
-
-
 @dataclass
 class DownloadResult:
     """Structured result from download_file(), replacing bare bool.
@@ -734,6 +713,7 @@ class ClausePrefix(str, Enum):
     REGULATION = "reg"  # Regulation (e.g., reg.12)
     SCHEDULE = "sch"  # Schedule (e.g., sch.A)
     ANNEX = "ann"  # Annex (e.g., ann.B)
+    APPENDIX = "app"  # Appendix (e.g., app.1)
     PART = "part"  # Part (e.g., part.3)
 
 
@@ -745,19 +725,3 @@ class ClausePrefix(str, Enum):
 PDF_HEADING_FONT_SIZE_THRESHOLD = 12  # Points - headings typically larger
 PDF_HEADING_MAX_LENGTH = 100  # Characters - headings are usually short
 PDF_HEADING_TITLE_CASE_MAX_LENGTH = 80  # Max length for title case headings
-
-# Section numbering patterns (for heading level detection)
-PDF_CHAPTER_KEYWORDS = ["Chapter", "Part"]  # Level 1 headings
-PDF_SECTION_KEYWORDS = ["Section"]  # Level 2 headings
-
-# Element type mapping (Unstructured.io to standardized)
-UNSTRUCTURED_ELEMENT_TYPE_MAP = {
-    "Title": ChunkType.HEADER.value,
-    "NarrativeText": ChunkType.PARAGRAPH.value,
-    "Text": ChunkType.PARAGRAPH.value,
-    "Table": ChunkType.TABLE.value,
-    "ListItem": ChunkType.LIST.value,
-    "List": ChunkType.LIST.value,
-    "Header": ChunkType.HEADER.value,
-    "Footer": ChunkType.FOOTER.value,
-}

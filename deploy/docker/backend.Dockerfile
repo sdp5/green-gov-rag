@@ -14,9 +14,6 @@ ARG INSTALL_ETL="false"
 # - postgresql-client: Database operations
 # - libgl1, libglib2.0-0, libsm6, libxext6, libxrender1: OpenCV headless support
 # - libgomp1: OpenMP for parallel processing
-# - libmagic1: File type detection (unstructured library)
-# - poppler-utils: PDF utilities (pdftotext, pdfinfo for unstructured)
-# - tesseract-ocr: OCR engine for text extraction from images/PDFs
 RUN apt-get update && apt-get install -y \
     gcc \
     g++ \
@@ -31,9 +28,6 @@ RUN apt-get update && apt-get install -y \
     libxext6 \
     libxrender1 \
     libgomp1 \
-    libmagic1 \
-    poppler-utils \
-    tesseract-ocr \
     && rm -rf /var/lib/apt/lists/*
 
 # Optionally install AWS CLI v2 (only needed if ETL runs inside the container)
@@ -89,8 +83,11 @@ RUN if [ "$INSTALL_LOCAL_EMBEDDINGS" = "true" ]; then \
         pip install --no-cache-dir -e .; \
     fi
 
-COPY deploy/docker/download_pdf_models.py /tmp/
-RUN if [ "$INSTALL_ETL" = "true" ]; then python /tmp/download_pdf_models.py; fi
+# An ETL container is new for each run, so it would otherwise download these every time
+ENV DOCLING_ARTIFACTS_PATH=/opt/docling-models
+RUN if [ "$INSTALL_ETL" = "true" ] || [ "$INSTALL_LOCAL_EMBEDDINGS" = "true" ]; then \
+        docling-tools models download layout tableformer -o "$DOCLING_ARTIFACTS_PATH"; \
+    fi
 
 # Expose FastAPI port
 EXPOSE 8000

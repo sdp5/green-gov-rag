@@ -55,7 +55,7 @@ graph TB
     subgraph "ETL Pipeline"
         SOURCES[Document Sources<br/>Plugin System]
         INGEST[Document Ingestion<br/>Download + Validate]
-        PARSER[Document Parsing<br/>Unstructured.io]
+        PARSER[Document Parsing<br/>Docling]
         CHUNKER[Text Chunking<br/>Hierarchical]
         TAGGER[Metadata Tagging<br/>LLM-based]
         DB_WRITER[Database Writer<br/>Batch Insertion]
@@ -281,13 +281,8 @@ graph TB
 #### Document Parsing
 - **Location**: `/backend/green_gov_rag/etl/parsers/`
 - **Parser Types**:
-    - **UnstructuredPDFParser**: Advanced layout analysis with Unstructured.io
-    - **LayoutPDFParser**: Hierarchical section extraction
+    - **HierarchicalPDFParser**: Docling, or the simpler PyMuPDF if Docling fails on a document
     - **HTMLParser**: Web content parsing
-- **Parsing Strategies**:
-    - `hi_res`: Detailed analysis (slow, accurate)
-    - `fast`: Quick parsing (faster, less accurate)
-    - `auto`: Automatic strategy selection
 - **Extracted Metadata**:
     - Section hierarchy (`section_hierarchy`, `section_title`)
     - Page numbers and ranges
@@ -298,12 +293,11 @@ graph TB
 #### Text Chunking
 - **Location**: `/backend/green_gov_rag/etl/chunker.py`
 - **Strategies**:
-    - **RecursiveCharacterTextSplitter**: Paragraph → sentence → word splitting
-    - **TokenTextSplitter**: Token-based splitting
-    - **HierarchicalChunker**: Preserves section metadata
+    - Short pieces of a section are joined, and each chunk starts with its headings
+    - Long tables are split between rows, and long paragraphs at line breaks or words
 - **Configuration**:
-    - `chunk_size`: 500-1000 tokens (default: 1000)
-    - `chunk_overlap`: 100-200 tokens (default: 100)
+    - `chunk_size`: in characters (default: 1000)
+    - `chunk_overlap`: in characters (default: 100)
     - Custom separators: `["\n\n", "\n", " ", ""]`
 
 #### Metadata Tagging
@@ -457,7 +451,7 @@ sequenceDiagram
         Parser-->>Pipeline: Parsed chunks
 
         Pipeline->>Chunker: chunk_with_hierarchy()
-        Chunker->>Chunker: Split into chunks
+        Chunker->>Chunker: Join and split by section
         Chunker->>Chunker: Preserve metadata
         Chunker-->>Pipeline: Text chunks
 
@@ -494,7 +488,7 @@ sequenceDiagram
 | Vector Store | FAISS / Qdrant | Latest | Embeddings index |
 | LLM Framework | LangChain | 0.1+ | RAG orchestration |
 | Embeddings | HuggingFace Transformers | 4.35+ | Text embeddings |
-| PDF Parsing | Unstructured.io | 0.10+ | Document parsing |
+| PDF Parsing | Docling | 2.159+ | Document parsing |
 | NER | spaCy | 3.7+ | Location extraction |
 | Task Queue | Celery (optional) | 5.3+ | Background jobs |
 | Validation | Pydantic | 2.5+ | Data validation |
@@ -576,8 +570,7 @@ llm = LLMFactory.create_llm(
 
 **Parser Selection**:
 
-- Different parsing strategies (hi_res, fast, auto)
-- Runtime strategy selection based on document type
+- The parser is chosen by file type (PDF or HTML)
 - Consistent parser interface
 
 **Chunking Strategies**:
@@ -740,7 +733,7 @@ docker-compose --profile dev up
 
 4. **Custom Parsers**: [../custom-parsers.md](../custom-parsers.md)
      - Parser development guide
-     - Unstructured.io integration
+     - Docling integration
      - Layout-aware parsing
      - Table extraction
 

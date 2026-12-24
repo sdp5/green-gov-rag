@@ -6,6 +6,7 @@ following legal RAG best practices.
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 
@@ -65,7 +66,7 @@ class CitationFormatter:
 
         # Add clause reference or section title
         if clause_reference:
-            parts.append(f"Section {clause_reference}")
+            parts.append(re.sub(r"^s\.", "Section ", clause_reference))
         elif section_title:
             parts.append(section_title)
 
@@ -142,14 +143,13 @@ class CitationFormatter:
         """
         if clause_reference:
             # Convert "s.3.2.1" -> "section-3-2-1"
-            section_id = clause_reference.replace("s.", "section-").replace(".", "-")
-            return section_id.lower()
+            section_id = re.sub(r"^s\.", "section-", clause_reference)
+            return re.sub(r"[. ]", "-", section_id).lower()
 
         if section_hierarchy and len(section_hierarchy) > 0:
             # Use the last (most specific) section from hierarchy
             last_section = section_hierarchy[-1]
             # Extract section number if present (e.g., "3.2.1 Methods" -> "3-2-1")
-            import re
 
             match = re.search(r"(\d+(?:\.\d+)*)", last_section)
             if match:
@@ -189,7 +189,6 @@ class CitationFormatter:
         shortened = []
         for section in section_hierarchy:
             # Extract main identifier (e.g., "Part 3", "Section 3.2", "3.2.1")
-            import re
 
             # Match patterns like "Part 3:", "Section 3.2:", "3.2.1 "
             match = re.match(

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import fitz
 import pytest
 from pydantic import ValidationError
 
-from green_gov_rag.etl.checks import Fact, check_document, load_facts
+from green_gov_rag.etl.checks import Fact, check_document, load_facts, read_pages
 
 RULE = (
     "Fences facing a street must not be higher than 1.2 metres unless council agrees. "
@@ -325,3 +326,115 @@ def test_a_mistake_in_the_facts_file_is_an_error(tmp_path, text):
     path.write_text(text)
     with pytest.raises(ValidationError):
         load_facts(path)
+
+
+def make_pdf(path, *pages):
+    """Write a PDF from the text at each height, in points from the top of 842."""
+    document = fitz.open()
+    for lines in pages:
+        page = document.new_page(height=842)
+        for height, text in lines.items():
+            page.insert_text((72, height), text)
+    document.save(path)
+    return path
+
+
+def test_repeated_headers_and_footers_are_not_expected_in_chunks(tmp_path):
+    """The parser leaves them out, as they would split sentences between pages."""
+    path = make_pdf(
+        tmp_path / "act.pdf",
+        {40: "[s 13B] Trees Act", 300: "Rule A.", 800: "Page 11"},
+        {40: "[s 14] Trees Act", 300: "Rule B.", 800: "Page 12"},
+    )
+    assert [page.split() for page in read_pages(path) or []] == [
+        ["Rule", "A."],
+        ["Rule", "B."],
+    ]
+
+
+def test_other_text_is_expected_wherever_it_is(tmp_path):
+    """A note at the foot of one page, or a row found on every page, is a rule too."""
+    path = make_pdf(
+        tmp_path / "plan.pdf",
+        {300: "Maximum 9 m", 800: "Except in flood zones."},
+        {300: "Maximum 9 m"},
+    )
+    pages = read_pages(path) or []
+    assert "Except in flood zones." in pages[0]
+    assert all("Maximum 9 m" in page for page in pages)
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("Maximum height 8.5m", "Maximum height 9.5m"),
+        ("Side setback 900 mm", "Side setback 1500 mm"),
+        ("900mm", "450mm"),
+        ("25%", "40%"),
+        ("600mm to face of pole", "600mm to face of pole"),
+    ],
+)
+def test_limits_near_the_edge_are_expected(tmp_path, texts):
+    """Losing them must be noticed, though they look like a repeated footer."""
+    path = make_pdf(tmp_path / "plan.pdf", *({800: text} for text in texts))
+    assert [page.strip() for page in read_pages(path) or []] == list(texts)
+
+
+@pytest.mark.parametrize(
+    "footer", ["Page {}", "{}", "Marrickville DCP 2011 {}", "- {} -", "{} | Part 2"]
+)
+def test_page_numbers_in_any_footer(tmp_path, footer):
+    """The number changes on each page, and the rest is the same."""
+    pages = [{300: "Rule.", 800: footer.format(n)} for n in (9, 10, 11)]
+    path = make_pdf(tmp_path / "plan.pdf", *pages)
+    assert [page.strip() for page in read_pages(path) or []] == ["Rule."] * 3
+
+
+def test_edges_of_a_page_on_its_side(tmp_path):
+    """Its text is stored as if upright, so the edges are elsewhere."""
+    path = tmp_path / "map.pdf"
+    document = fitz.open()
+    for _ in range(2):
+        page = document.new_page(width=595, height=842)
+        page.set_rotation(90)
+        for name, x, y in (("Header", 300, 40), ("Limit", 150, 420)):
+            place = fitz.Point(x, y) * page.derotation_matrix
+            page.insert_text(place, name, rotate=90)
+    document.save(path)
+    assert [page.strip() for page in read_pages(path) or []] == ["Limit", "Limit"]
+
+
+@pytest.mark.parametrize(
+    ("pages", "expected"),
+    [
+        ([{40: "Trees", 300: "Trees"}, {40: "Trees"}], ["Trees", ""]),
+        ([{200: "Rule nine"}, {200: "Rule nine"}], ["Rule nine", "Rule nine"]),
+        ([{40: "Trees", 80: "Trees"}], ["Trees\nTrees"]),
+    ],
+    ids=["same words in the body", "below the header", "twice on one page"],
+)
+def test_only_lines_repeated_at_the_edge_are_left_out(tmp_path, pages, expected):
+    """Anything else that is lost must be noticed."""
+    path = make_pdf(tmp_path / "plan.pdf", *pages)
+    assert [page.strip() for page in read_pages(path) or []] == expected
+
+
+def test_a_scanned_page_with_a_footer_has_no_text(tmp_path):
+    """Its rules can't be found, and the footer would hide that."""
+    path = make_pdf(tmp_path / "scan.pdf", {800: "Page 1"}, {800: "Page 2"})
+    assert [page.strip() for page in read_pages(path) or []] == ["", ""]
+
+
+@pytest.mark.parametrize("written", ["100m2", "100m 2", "100 m2", "100 m 2", "100m²"])
+def test_square_metres_are_read_in_any_form(written):
+    """PDF readers disagree on the space before a raised 2."""
+    facts = [Fact(page=1, row=["1 per 100m2"])]
+    chunks = [chunk(f"Shops: 1 per {written} of floor", 1)]
+    assert check_document(chunks, ["Shops: 1 per 100m2 of floor"], facts).problems == []
+
+
+def test_a_wrong_area_is_still_rejected():
+    """Ignoring spaces must not ignore the number."""
+    facts = [Fact(page=1, row=["1 per 100m2"])]
+    for wrong in ("1 per 1100m 2", "1 per 100m 20", "1 per 100m 3", "1 per 10 0m2"):
+        assert check_document([chunk(wrong, 1)], [wrong], facts).problems

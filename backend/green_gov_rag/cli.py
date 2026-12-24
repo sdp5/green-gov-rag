@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import signal
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, as_completed
@@ -33,7 +34,7 @@ from green_gov_rag.etl.checks import (
     load_facts,
     read_pages,
 )
-from green_gov_rag.etl.chunker import TextChunker
+from green_gov_rag.etl.chunker import CHUNKER_VERSION, TextChunker
 from green_gov_rag.etl.db_writer import (
     get_chunks_by_file,
     replace_chunks,
@@ -45,11 +46,7 @@ from green_gov_rag.etl.db_writer import (
 )
 from green_gov_rag.etl.download import sha256sum
 from green_gov_rag.etl.metadata_tagger import MetadataTagger
-from green_gov_rag.etl.parsers import parse_file_structured
-from green_gov_rag.etl.parsers.layout_parser import (
-    HierarchicalPDFParser,
-    _classification_from_metadata,
-)
+from green_gov_rag.etl.parsers import layout_parser, parse_file_structured
 from green_gov_rag.etl.pipeline import EnhancedETLPipeline
 from green_gov_rag.etl.sources.base import generate_document_id
 from green_gov_rag.etl.storage_adapter import CHANGED_DOCS_KEY, ETLStorageAdapter
@@ -60,7 +57,7 @@ from green_gov_rag.rag.hybrid_search import HybridGeospatialSearch, SpatialQuery
 from green_gov_rag.rag.location_ner import LocationNER
 from green_gov_rag.rag.vector_store import VectorStore
 from green_gov_rag.rag.vector_store_factory import create_vector_store
-from green_gov_rag.types import PDFParserStrategy, VectorStoreType, get_lga_mappings
+from green_gov_rag.types import VectorStoreType, get_lga_mappings
 
 app = typer.Typer(
     help="GreenGovRAG CLI: AI Assistant for Australian Environmental & Planning Regulations",
@@ -101,7 +98,7 @@ PARSED_TYPES = [".pdf", ".html", ".htm"]
 DOWNLOAD_FIELDS = {"size_bytes", "etag", "last_modified", "download_timestamp"}
 
 # Everything recorded about a document that can change its chunks: the hash of its
-# file, its title, place and other metadata, and how it was parsed
+# file, its title, place and other metadata, and the parser and chunker used
 Version = dict[str, Any]
 
 
@@ -150,7 +147,7 @@ class ParseResult(NamedTuple):
     fell_back: bool = False  # read by the simpler PyMuPDF parser
 
 
-def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
+def _parse_document(doc_key: str) -> ParseResult:
     """Parse one stored document, unless this version is already parsed.
 
     Runs in a worker process when there are several, so it creates its own
@@ -169,13 +166,8 @@ def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
             if adapter.file_exists(meta_key):
                 base_metadata = adapter.read_json(meta_key)
 
-            parse_as = "html"
-            if doc_key.lower().endswith(".pdf"):
-                # "auto" and unknown values leave the choice to the command
-                from_config = _classification_from_metadata(base_metadata)
-                parse_as = (
-                    base_metadata["parsing_strategy"] if from_config else strategy.value
-                )
+            is_pdf = doc_key.lower().endswith(".pdf")
+            parse_as = layout_parser.PDF_PARSER_VERSION if is_pdf else "html"
             version = {**_without_download_fields(base_metadata), "parsed_as": parse_as}
             if _is_up_to_date(adapter, out_key, processed_meta_key, version):
                 return ParseResult()
@@ -184,16 +176,14 @@ def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
             local_path = adapter.ensure_local(doc_key)
 
             # Structured parse: PDF → layout-aware, HTML → text wrapper
-            parser = HierarchicalPDFParser(
-                default_strategy=strategy, enable_classifier=False
-            )
+            parser = layout_parser.HierarchicalPDFParser()
             structured_elements = parse_file_structured(
                 str(local_path), base_metadata=base_metadata, pdf_parser=parser
             )
             adapter.write_json(out_key, structured_elements)
 
             # Written last: it marks the parsed output as complete. "pymupdf" never
-            # matches the mode asked for, so the next run tries the main parser again.
+            # matches the version above, so the next run tries the main parser again.
             parsed_as = "pymupdf" if parser.fell_back else parse_as
             adapter.write_json(
                 processed_meta_key, {**base_metadata, "parsed_as": parsed_as}
@@ -203,8 +193,18 @@ def _parse_document(doc_key: str, strategy: PDFParserStrategy) -> ParseResult:
         return ParseResult(error=str(e) or type(e).__name__)
 
 
+def _start_worker(threads: int) -> None:
+    """Prepare a worker process.
+
+    Python workers normally survive Ctrl-C, and would work through the whole queue.
+    Docling takes four threads, so several workers would compete for the processors.
+    """
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    os.environ.setdefault("DOCLING_NUM_THREADS", str(threads))
+
+
 def _parse_in_parallel(
-    doc_keys: list[str], strategy: PDFParserStrategy, workers: int
+    doc_keys: list[str], workers: int
 ) -> Iterator[tuple[str, ParseResult]]:
     """Parse documents in worker processes, yielding each as it finishes.
 
@@ -213,13 +213,10 @@ def _parse_in_parallel(
     only the document that kills its worker fails.
     """
     unfinished = []
-    # Python workers normally survive Ctrl-C, and would work through the whole queue
-    stop_on_ctrl_c: dict[str, Any] = {
-        "initializer": signal.signal,
-        "initargs": (signal.SIGINT, signal.SIG_DFL),
-    }
-    with ProcessPoolExecutor(workers, **stop_on_ctrl_c) as pool:
-        futures = {pool.submit(_parse_document, key, strategy): key for key in doc_keys}
+    threads = max(1, (os.cpu_count() or 1) // workers)
+    start: dict[str, Any] = {"initializer": _start_worker, "initargs": (threads,)}
+    with ProcessPoolExecutor(workers, **start) as pool:
+        futures = {pool.submit(_parse_document, key): key for key in doc_keys}
         for future in as_completed(futures):
             try:
                 yield futures[future], future.result()
@@ -232,9 +229,9 @@ def _parse_in_parallel(
             f"{len(unfinished)} document(s) one at a time.[/yellow]"
         )
     for doc_key in unfinished:
-        with ProcessPoolExecutor(1, **stop_on_ctrl_c) as pool:
+        with ProcessPoolExecutor(1, **start) as pool:
             try:
-                yield doc_key, pool.submit(_parse_document, doc_key, strategy).result()
+                yield doc_key, pool.submit(_parse_document, doc_key).result()
             except BrokenProcessPool:
                 error = "worker killed, possibly out of memory"
                 yield doc_key, ParseResult(error=error)
@@ -297,17 +294,12 @@ def etl_ingest(
 
 @etl_app.command("parse")
 def etl_parse(
-    use_fast_strategy: bool = typer.Option(
-        True,
-        "--fast/--accurate",
-        help="Use fast parsing (10x faster) vs accurate (hi_res, better for tables/columns)",
-    ),
     workers: int = typer.Option(
         1,
         "--workers",
         "-w",
         min=1,
-        help="Documents to parse at once. Allow about 1 GB of memory for each, more in accurate mode",
+        help="Documents to parse at once. Allow 3 GB of memory for each",
     ),
 ) -> None:
     """Parse documents into structured JSON with layout metadata.
@@ -318,8 +310,7 @@ def etl_parse(
 
     Example:
     -------
-        greengovrag-cli etl parse --fast
-        greengovrag-cli etl parse --accurate
+        greengovrag-cli etl parse
         greengovrag-cli etl parse --workers 4
 
     """
@@ -329,18 +320,15 @@ def etl_parse(
         f"({adapter.provider})...[/bold blue]"
     )
 
-    strategy = PDFParserStrategy.FAST if use_fast_strategy else PDFParserStrategy.HI_RES
-    console.print(f"Strategy: {'fast' if use_fast_strategy else 'accurate (hi_res)'}")
-
     doc_keys = adapter.list_inbound_files(extensions=PARSED_TYPES)
     console.print(f"Found {len(doc_keys)} document(s) in inbound/")
 
     results: Iterator[tuple[str, ParseResult]]
     if workers == 1:
-        results = ((key, _parse_document(key, strategy)) for key in doc_keys)
+        results = ((key, _parse_document(key)) for key in doc_keys)
     else:
         console.print(f"Workers: {workers}")
-        results = _parse_in_parallel(doc_keys, strategy, workers)
+        results = _parse_in_parallel(doc_keys, workers)
 
     parsed_count = 0
     failed: list[str] = []
@@ -382,12 +370,12 @@ def etl_chunk(
         1000,
         "--chunk-size",
         "-s",
-        help="Size of text chunks in characters",
+        help="Characters in a chunk. Headings, and the line before a table, can add to it",
     ),
     chunk_overlap: int = typer.Option(
         100,
         "--chunk-overlap",
-        help="Overlap between chunks in characters",
+        help="Characters repeated when a single long paragraph, item or row is split",
     ),
     mode: str = typer.Option(
         "auto",
@@ -456,8 +444,10 @@ def etl_chunk(
         out_meta_key = f"chunks/{base_stem}.metadata.json"
 
         try:
+            chunked_as = f"{CHUNKER_VERSION}, {chunk_size}, {chunk_overlap}"
+            version = {**_version(adapter, meta_key), "chunked_as": chunked_as}
             if effective_mode == "delta" and _is_up_to_date(
-                adapter, out_key, out_meta_key, _version(adapter, meta_key)
+                adapter, out_key, out_meta_key, version
             ):
                 skipped_count += 1
                 console.print(f"  ⊘ Skipped: {Path(parsed_key).name} (already chunked)")
@@ -469,13 +459,15 @@ def etl_chunk(
                 console.print(f"  [yellow]⚠ Empty: {Path(parsed_key).name}[/yellow]")
                 continue
 
-            # Split large elements while preserving citation metadata
+            # Join short elements of a section, and split long ones
             chunks = chunker.chunk_with_hierarchy(structured_elements)
 
             adapter.write_json(out_key, chunks)
             # Written last: it marks the chunk file as complete
-            if adapter.file_exists(meta_key):
-                adapter.write_json(out_meta_key, adapter.read_json(meta_key))
+            metadata = (
+                adapter.read_json(meta_key) if adapter.file_exists(meta_key) else {}
+            )
+            adapter.write_json(out_meta_key, {**metadata, "chunked_as": chunked_as})
 
             chunked_count += 1
             console.print(f"  ✓ Chunked: {base_stem} ({len(chunks)} chunks)")
@@ -584,11 +576,18 @@ def _check_stored_document(
     chunks_key = f"chunks/{Path(doc_key).stem}_chunks.json"
     stored = _version(adapter, f"{doc_key}.metadata.json")
     chunked = _version(adapter, f"chunks/{Path(doc_key).stem}.metadata.json")
-    chunked.pop("parsed_as", None)
+    parsed_as = chunked.pop("parsed_as", None)
+    chunked.pop("chunked_as", None)
     current = stored == chunked and stored.get("sha256") == source_hash
     current = current and adapter.file_exists(chunks_key)
     chunks = adapter.read_json(chunks_key) if current else []
-    return source_hash, check_document(chunks, read_pages(path), facts)
+    result = check_document(chunks, read_pages(path), facts)
+    if chunks and path.suffix.lower() == ".pdf":
+        if parsed_as == "pymupdf":
+            result.warnings.append("read by the simpler parser, which has no tables")
+        elif parsed_as != layout_parser.PDF_PARSER_VERSION:
+            result.warnings.append("read by an older parser: run etl parse again")
+    return source_hash, result
 
 
 @etl_app.command("embed")

@@ -261,8 +261,6 @@ def test_chunk_with_hierarchy():
     assert all("section" in doc["metadata"] for doc in chunked)
     assert all("page" in doc["metadata"] for doc in chunked)
     assert all("chunk_id" in doc["metadata"] for doc in chunked)
-    assert all("original_chunk_id" in doc["metadata"] for doc in chunked)
-    assert all("sub_chunk_id" in doc["metadata"] for doc in chunked)
 
 
 def test_chunk_overlap_validation():

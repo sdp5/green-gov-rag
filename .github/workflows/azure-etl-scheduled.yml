@@ -59,7 +59,7 @@ jobs:
           az containerapp job update \
             --name ${{ steps.azure-resources.outputs.job_name }} \
             --resource-group ${{ steps.azure-resources.outputs.resource_group }} \
-            --args "sh,-c,s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk --chunk-size 500 --chunk-overlap 100 || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --mode auto || s=1; exit \$s"
+            --args "sh,-c,s=0; echo '=== Step 1: Ingest documents ==='; greengovrag-cli etl ingest --config /app/configs/documents_config.yml || s=1; echo '=== Step 2: Parse documents ==='; greengovrag-cli etl parse || s=1; echo '=== Step 3: Chunk documents ==='; greengovrag-cli etl chunk || s=1; echo '=== Step 4: Load chunks to database ==='; greengovrag-cli db load-chunks || s=1; echo '=== Step 5: Index to Qdrant ==='; greengovrag-cli rag index --vector-store qdrant --collection greengovrag --mode auto || s=1; exit \$s"
 
           # Start the ETL job execution
           JOB_EXECUTION=$(az containerapp job start \

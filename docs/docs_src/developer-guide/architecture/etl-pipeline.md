@@ -6,7 +6,7 @@ This document provides comprehensive technical details about GreenGovRAG's Extra
 
 - [ETL Architecture](#etl-architecture)
 - [Document Ingestion Workflow](#document-ingestion-workflow)
-- [PDF Parsing with Unstructured.io](#pdf-parsing-with-unstructuredio)
+- [PDF Parsing with Docling](#pdf-parsing-with-docling)
 - [Chunking Strategies](#chunking-strategies)
 - [Metadata Tagging](#metadata-tagging)
 - [Vector Embedding Generation](#vector-embedding-generation)
@@ -36,17 +36,17 @@ graph TB
 
     subgraph "3. Parsing"
         SELECT_PARSER[Select Parser<br/>PDF/HTML/Layout]
-        UNSTRUCTURED[Unstructured.io<br/>Hi-Res Parsing]
+        DOCLING[Docling<br/>Layout and Tables]
         EXTRACT_SECTIONS[Extract Sections<br/>Hierarchy Detection]
         EXTRACT_TABLES[Extract Tables<br/>Structure Detection]
         EXTRACT_CLAUSES[Extract Clause Refs<br/>s.3.2.1, cl.42]
     end
 
     subgraph "4. Chunking"
-        RECURSIVE_SPLIT[Recursive Text Split<br/>Paragraph → Sentence]
+        RECURSIVE_SPLIT[Join Short Pieces<br/>Split Long Ones]
         PRESERVE_META[Preserve Metadata<br/>Section Hierarchy]
         ADD_CHUNK_ID[Add Chunk IDs<br/>Sequential Integer]
-        CALC_OVERLAP[Calculate Overlap<br/>100-200 tokens]
+        CALC_OVERLAP[Repeat Headings<br/>Sections and Tables]
     end
 
     subgraph "5. Metadata Enrichment"
@@ -80,8 +80,8 @@ graph TB
     DETECT_TYPE --> STORE_RAW
 
     STORE_RAW --> SELECT_PARSER
-    SELECT_PARSER --> UNSTRUCTURED
-    UNSTRUCTURED --> EXTRACT_SECTIONS
+    SELECT_PARSER --> DOCLING
+    DOCLING --> EXTRACT_SECTIONS
     EXTRACT_SECTIONS --> EXTRACT_TABLES
     EXTRACT_TABLES --> EXTRACT_CLAUSES
 
@@ -107,7 +107,7 @@ graph TB
     DB_BATCH --> CLOUD_STORAGE
 
     style CONFIG fill:#4CAF50
-    style UNSTRUCTURED fill:#FF9800
+    style DOCLING fill:#FF9800
     style LLM_TAGGER fill:#F44336
     style VECTOR_GEN fill:#2196F3
     style POSTGRES fill:#9C27B0
@@ -304,164 +304,39 @@ class ETLStorageAdapter:
 
 ---
 
-## PDF Parsing with Unstructured.io
+## PDF Parsing with Docling
 
-### 1. Parser Selection
+**Module**: `/backend/green_gov_rag/etl/parsers/docling_parser.py`
 
-**Module**: `/backend/green_gov_rag/etl/parsers/unstructured_parser.py`
+[Docling](https://docling-project.github.io/docling/) finds the headings, paragraphs, lists and
+tables on each page. It runs locally, so no document leaves the machine. There is one mode for
+every PDF.
 
-**Parsing Strategies**:
+If Docling can't read a whole document, `HierarchicalPDFParser` (`layout_parser.py`) uses the
+simpler PyMuPDF parser and reports it. `etl parse` tries that document again next time.
 
-| Strategy | Speed | Accuracy | Use Case |
-|----------|-------|----------|----------|
-| `hi_res` | Slow (5-10s/page) | High | Regulatory documents, complex layouts |
-| `fast` | Fast (0.5s/page) | Medium | Simple PDFs, text-heavy documents |
-| `auto` | Medium | Medium-High | Automatic selection based on complexity |
+Each element has its text and this metadata, along with the document's own (title, region and
+so on):
 
-**Recommended**: `hi_res` for regulatory documents with tables and hierarchical sections.
+| Field | Example |
+|---|---|
+| `chunk_type` | `header`, `paragraph`, `list` or `table` |
+| `page_number`, `page_range` | `7`, `[7, 8]` |
+| `section_hierarchy` | `["4 Homes", "4.1 Setbacks"]` |
+| `clause_reference` | `s.4.1` |
 
-### 2. Hierarchical Structure Extraction
+- **Headings**: Docling gives them all the same level, so the level comes from their numbers and
+  words: Chapter, Part or Schedule, Division, Subdivision, then 1, 1.1, 1.1.1, then headings
+  without a number.
+- **Clause references** (`clauses.py`): `Clause 42` becomes `cl.42`, `5(2)(a)` becomes
+  `s.5(2)(a)`, and so on.
+- **Tables**: one line for each row, with ` | ` between cells. A cell merged over several rows is
+  repeated in each.
+- **Diagrams**: text inside pictures is kept. Scanned pages are not read, as text recognition is
+  off.
 
-**Section Hierarchy Detection**:
-```python
-class UnstructuredPDFParser:
-    def parse_with_structure(self, pdf_path: str) -> list[dict]:
-        """Extract chunks with hierarchical metadata."""
-
-        # Parse with Unstructured.io
-        elements = partition_pdf(
-            str(pdf_path),
-            strategy="hi_res",
-            infer_table_structure=True,  # Extract tables
-            include_page_breaks=True,    # Track page numbers
-            extract_images_in_pdf=False  # Skip images (for now)
-        )
-
-        section_stack = []  # Track current position in hierarchy
-        chunks = []
-
-        for idx, element in enumerate(elements):
-            element_type = element.category  # Title, NarrativeText, Table, etc.
-            text = str(element)
-            page_number = element.metadata.page_number if element.metadata else None
-
-            # Update section hierarchy for headings
-            if element_type == "Title":
-                level = self._infer_heading_level(text)
-                self._update_section_stack(section_stack, text, level)
-
-            # Build chunk with hierarchy
-            chunk = {
-                "content": text,
-                "metadata": {
-                    "chunk_id": idx,
-                    "chunk_type": self._map_element_type(element_type),
-                    "page_number": page_number,
-                    "section_hierarchy": section_stack.copy(),
-                    "section_title": section_stack[-1] if section_stack else "",
-                    "section_level": len(section_stack),
-                    "clause_reference": self._extract_clause_reference(text, section_stack)
-                }
-            }
-
-            chunks.append(chunk)
-
-        return chunks
-```
-
-**Heading Level Inference**:
-```python
-def _infer_heading_level(self, text: str) -> int:
-    """Infer heading level from text patterns."""
-    # Numbered sections: "1.2.3" → level 3
-    match = re.match(r"^(\d+(?:\.\d+)*)", text)
-    if match:
-        levels = match.group(1).count(".") + 1
-        return min(levels, 6)
-
-    # Keywords: "Chapter" → level 1, "Section" → level 2
-    if re.match(r"^(Chapter|Part)\s+", text, re.IGNORECASE):
-        return 1
-    if re.match(r"^Section\s+", text, re.IGNORECASE):
-        return 2
-
-    # All caps headings: Usually level 2
-    if text.isupper() and len(text) < 100:
-        return 2
-
-    return 3  # Default
-```
-
-### 3. Clause Reference Extraction
-
-**Supported Formats**:
-
-- **Section numbers**: `3.2.1` → `s.3.2.1`
-- **Clauses**: `Clause 42` → `cl.42`
-- **Subsections**: `5(2)(a)` → `s.5(2)(a)`
-- **Regulations**: `Regulation 12` → `reg.12`
-- **Schedules**: `Schedule 1` → `sch.1`
-- **Parts**: `Part IV` → `part.IV`
-
-**Extraction Logic**:
-```python
-def _extract_clause_reference(self, text: str, section_hierarchy: list[str]) -> str | None:
-    """Extract clause/section reference from text."""
-
-    # Pattern 1: Section numbers with brackets
-    match = re.search(
-        r"(?:section|s\.?)\s*(\d+(?:\.\d+)*(?:\([a-z0-9]+\))*)",
-        text,
-        re.IGNORECASE
-    )
-    if match:
-        return f"s.{match.group(1)}"
-
-    # Pattern 2: Clause references
-    match = re.search(r"(?:clause|cl\.?)\s*(\d+)", text, re.IGNORECASE)
-    if match:
-        return f"cl.{match.group(1)}"
-
-    # Pattern 3: Regulation references
-    match = re.search(r"(?:regulation|reg\.?)\s*(\d+)", text, re.IGNORECASE)
-    if match:
-        return f"reg.{match.group(1)}"
-
-    # Fallback: Check section hierarchy
-    if section_hierarchy:
-        return self._extract_clause_from_text(section_hierarchy[-1])
-
-    return None
-```
-
-### 4. Table Detection and Association
-
-**Table Extraction**:
-```python
-# Unstructured.io automatically detects tables
-elements = partition_pdf(pdf_path, infer_table_structure=True)
-
-for element in elements:
-    if element.category == "Table":
-        # Extract table as HTML or structured data
-        table_html = element.metadata.text_as_html
-
-        # Associate table with current section
-        chunk = {
-            "content": element.text,
-            "metadata": {
-                "chunk_type": "table",
-                "table_html": table_html,
-                "section_hierarchy": section_stack.copy()
-            }
-        }
-```
-
-**Table Formatting**:
-
-- Convert to markdown for LLM consumption
-- Preserve headers and cell structure
-- Link to parent section for context
+After a change that should make every PDF be read again, change `PDF_PARSER_VERSION` in
+`layout_parser.py`. For chunking, change `CHUNKER_VERSION` in `chunker.py`.
 
 ---
 
@@ -495,52 +370,23 @@ class TextChunker:
 
 ### 2. Hierarchical Chunking
 
-**Preserve Section Metadata**:
-```python
-def chunk_with_hierarchy(self, hierarchical_chunks: list[dict]) -> list[dict]:
-    """Chunk while preserving section hierarchy."""
-    chunked_docs = []
-    global_chunk_id = 0
+`etl chunk` joins the parsed elements (`TextChunker.chunk_with_hierarchy`):
 
-    for doc_chunk in hierarchical_chunks:
-        content = doc_chunk["content"]
-        metadata = doc_chunk["metadata"]
-
-        # Split content into smaller chunks
-        text_chunks = self.chunk_text(content)
-
-        for i, text_chunk in enumerate(text_chunks):
-            chunked_docs.append({
-                "content": text_chunk,
-                "metadata": {
-                    **metadata,  # Preserve all hierarchical metadata
-                    "original_chunk_id": metadata.get("chunk_id"),
-                    "sub_chunk_id": i,
-                    "chunk_id": global_chunk_id  # Global sequential ID
-                }
-            })
-            global_chunk_id += 1
-
-    return chunked_docs
-```
+- Short pieces of the same section are joined, up to the chunk size (1,000 characters). A chunk
+  never mixes sections.
+- Every chunk starts with the headings it is under, on top of the chunk size.
+- A table stays whole if it fits, together with the line before it, which can add up to 30%.
+  A longer one is split between rows, and each part repeats the heading rows, also when the
+  table continues on the next page. Heading rows over half a chunk are not repeated.
+- Only a single piece longer than the chunk size is split inside, with an overlap.
 
 **Chunk Size Optimization**:
 
 | Chunk Size | Pros | Cons | Use Case |
 |------------|------|------|----------|
-| 500 tokens | Precise retrieval | More chunks to index | Short answers, definitions |
-| 1000 tokens | Balanced | Default | General regulatory queries |
-| 1500 tokens | More context | Less precise retrieval | Complex procedures |
-
-**Overlap Calculation**:
-```python
-chunk_overlap = min(chunk_overlap, chunk_size - 1)  # Prevent overlap > size
-
-# Example: chunk_size=1000, chunk_overlap=100
-# Chunk 1: chars 0-1000
-# Chunk 2: chars 900-1900 (100 chars overlap)
-# Chunk 3: chars 1800-2800
-```
+| 500 characters | Precise retrieval | More chunks to index | Short answers, definitions |
+| 1000 characters | Balanced | Default | General regulatory queries |
+| 1500 characters | More context | Less precise retrieval | Complex procedures |
 
 ### 3. Semantic Chunking (Future)
 
@@ -896,25 +742,9 @@ def download_with_retry(url: str, dest_path: str) -> bool:
 
 ### 2. Parsing Failures
 
-**Fallback Strategy**:
-```python
-try:
-    # Try hi_res strategy first
-    chunks = parser.parse_with_structure(pdf_path, strategy="hi_res")
-except Exception as e:
-    logger.warning(f"Hi-res parsing failed: {e}")
-
-    try:
-        # Fallback to fast strategy
-        chunks = parser.parse_with_structure(pdf_path, strategy="fast")
-    except Exception as e:
-        logger.error(f"Fast parsing failed: {e}")
-
-        # Final fallback: Simple PyPDF loader
-        loader = PyPDFLoader(pdf_path)
-        pages = loader.load()
-        chunks = [{"content": p.page_content, "metadata": p.metadata} for p in pages]
-```
+If Docling fails on a document, the simpler PyMuPDF parser reads it. The run reports it, and the
+next run tries Docling again. If both fail, the document is listed as failed and the command exits
+with an error, after finishing the other documents.
 
 ### 3. Database Transaction Rollback
 

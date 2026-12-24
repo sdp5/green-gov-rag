@@ -25,7 +25,7 @@ from sqlmodel import Session, select
 # Import all required modules at the top
 from green_gov_rag.config import settings
 from green_gov_rag.etl import ingest
-from green_gov_rag.etl.checks import check_document, read_pages
+from green_gov_rag.etl.checks import check_document, load_facts, read_pages
 from green_gov_rag.etl.chunker import TextChunker
 from green_gov_rag.etl.db_writer import (
     get_chunks_by_file,
@@ -36,6 +36,7 @@ from green_gov_rag.etl.db_writer import (
     update_document_file_status,
     update_document_source_status,
 )
+from green_gov_rag.etl.download import sha256sum
 from green_gov_rag.etl.metadata_tagger import MetadataTagger
 from green_gov_rag.etl.parsers import parse_file_structured
 from green_gov_rag.etl.parsers.layout_parser import HierarchicalPDFParser
@@ -472,9 +473,15 @@ def etl_check(
         greengovrag-cli etl check
 
     """
-    facts = yaml.safe_load(facts_path.read_text(encoding="utf-8")) or {}
+    try:
+        facts = load_facts(facts_path)
+    except (ValueError, yaml.YAMLError) as e:
+        raise typer.BadParameter(escape(str(e)), param_hint="--facts") from e
     adapter = ETLStorageAdapter()
     doc_keys = adapter.list_inbound_files(extensions=[".pdf", ".html", ".htm"])
+    if not doc_keys:
+        console.print("[red]✗ No documents found in inbound/[/red]")
+        raise typer.Exit(1)
     failed: list[str] = []
 
     for doc_key in doc_keys:
@@ -485,15 +492,17 @@ def etl_check(
                 adapter.read_json(meta_key) if adapter.file_exists(meta_key) else {}
             )
             chunks_key = f"chunks/{stem}_chunks.json"
-            source_hash = metadata.get("sha256")
-            # Chunks of an older version count as none
+            path = adapter.ensure_local(doc_key)
+            # Chunks of an older version count as none. The file is hashed again because
+            # an interrupted ingest leaves a new file beside its old metadata.
+            source_hash = sha256sum(path)
             current = _is_up_to_date(
                 adapter, chunks_key, f"chunks/{stem}.metadata.json", source_hash
             )
             result = check_document(
                 adapter.read_json(chunks_key) if current else [],
-                read_pages(adapter.ensure_local(doc_key)),
-                facts.pop(metadata.get("source_pdf_url"), []),
+                read_pages(path),
+                facts.pop(metadata.get("source_pdf_url", ""), []),
             )
             adapter.write_json(
                 f"checks/{stem}.json", {"sha256": source_hash, **asdict(result)}

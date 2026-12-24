@@ -5,14 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-import yaml
+from pydantic import ValidationError
 
-from green_gov_rag.etl.checks import check_document
+from green_gov_rag.etl.checks import Fact, check_document, load_facts
 
 RULE = (
     "Fences facing a street must not be higher than 1.2 metres unless council agrees. "
 )
-FACT = {"page": 1, "heading": "Side setback", "row": ["First Floor", "0.9m"]}
+FACT = Fact(page=1, heading="Side setback", row=["First Floor", "0.9m"])
 
 
 def chunk(text: str, page: int | None = 1, last: int | None = None) -> dict:
@@ -42,9 +42,58 @@ def test_no_chunks():
     assert "no chunks" in problems([], [RULE])
 
 
+def words(start: int, count: int) -> str:
+    """Return words that appear nowhere else."""
+    return " ".join(f"word{number}" for number in range(start, start + count))
+
+
 def test_lost_text():
-    """One missing page in three can't pass."""
-    assert "text" in problems([chunk(RULE * 2)], [RULE, RULE, "Pools need a gate."])
+    """The limit is 95% of the document's words, however its pages score."""
+    pages = [words(0, 100)]
+    assert problems([chunk(words(0, 95))], pages) == ""
+    assert "only 94% of the text" in problems([chunk(words(0, 94))], pages)
+
+
+def test_a_pdf_without_any_text():
+    """Nothing to compare with isn't a perfect score."""
+    assert "only 0% of the text" in problems([chunk(RULE)], [""])
+
+
+def test_one_lost_page_in_a_long_document():
+    """Too small a share of the whole to notice, but the page's rules are gone."""
+    pages = [words(100 * number, 100) for number in range(50)]
+    chunks = [chunk(text, number) for number, text in enumerate(pages, 1)]
+    assert problems(chunks, pages) == ""
+    assert "page 20" in problems(chunks[:19] + chunks[20:], pages)
+    chunks[19] = chunk(words(1900, 79), 20)
+    assert "page 20" in problems(chunks, pages)
+    chunks[19] = chunk(words(1900, 80), 20)
+    assert problems(chunks, pages) == ""
+
+
+def test_overlap_does_not_hide_lost_text():
+    """Words repeated by overlapping chunks don't make up for lost ones."""
+    pages = [words(0, 100), words(40, 20)]
+    chunks = [chunk(words(0, 60)), chunk(words(40, 60))]
+    assert "only 83% of the text" in problems(chunks, pages)
+
+
+def test_wrong_page_numbers():
+    """The text is all there, but its citations would be wrong."""
+    pages = [words(0, 100), words(100, 100)]
+    assert "page 2" in problems([chunk(pages[0]), chunk(pages[1], 1)], pages)
+
+
+def test_a_chunk_can_cover_two_pages():
+    """A rule may run over the end of a page."""
+    pages = [words(0, 60), words(60, 60)]
+    assert problems([chunk(words(0, 120), 1, 2)], pages) == ""
+
+
+def test_a_short_page_is_not_judged_alone():
+    """Losing the footer of a nearly empty page isn't a lost rule."""
+    pages = [words(0, 1000), words(1000, 20)]
+    assert problems([chunk(pages[0]), chunk(words(1000, 10), 2)], pages) == ""
 
 
 def test_repeated_text_counts_each_time():
@@ -55,6 +104,15 @@ def test_repeated_text_counts_each_time():
 def test_fragments():
     """Single table cells can't answer a question."""
     assert "under 100 characters" in problems([chunk("0.47")] * 10 + [chunk(RULE * 2)])
+
+
+@pytest.mark.parametrize(
+    ("short", "long", "fails"), [(2, 8, False), (3, 7, True), (3, 6, False)]
+)
+def test_share_of_short_chunks(short, long, fails):
+    """Up to a fifth may be short, in a document of ten chunks or more."""
+    chunks = [chunk("x" * 99)] * short + [chunk("x" * 100)] * long
+    assert ("under 100 characters" in problems(chunks)) is fails
 
 
 def test_a_short_document_may_have_short_chunks():
@@ -106,14 +164,110 @@ def test_fact_not_found(chunks):
     assert "First Floor, 0.9m (page 1)" in problems(chunks, facts=[FACT])
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Side setback | Ground Floor | 1.2m\nFirst Floor | 0.9m",
+        "Side setback | Ground Floor | \nFirst Floor | 0.9m",
+    ],
+    ids=["wrong", "blank"],
+)
+def test_a_value_from_the_next_row_does_not_count(text):
+    """A wrong or empty cell must not borrow the value below it."""
+    fact = Fact(page=1, row=["Ground Floor", "0.9m"], before="First Floor")
+    assert "Ground Floor" in problems([chunk(text)], facts=[fact])
+    right = "Ground Floor | 0.9m\nFirst Floor | 0.9m"
+    assert problems([chunk(right)], facts=[fact]) == ""
+
+
+@pytest.mark.parametrize("page", [1, 2, 3, 4])
+def test_fact_in_a_chunk_covering_pages_two_and_three(page):
+    """Only the pages that the chunk covers can be cited."""
+    fact = Fact(page=page, row=["First Floor", "0.9m"])
+    found = problems([chunk("First Floor 0.9m", 2, 3)], facts=[fact]) == ""
+    assert found is (page in (2, 3))
+
+
+@pytest.mark.parametrize("gap", [200, 201])
+def test_parts_of_a_fact_must_be_close(gap):
+    """Words far apart probably belong to different rules."""
+    text = "First Floor" + " " + "x" * (gap - 2) + " " + "0.9m"
+    fact = Fact(page=1, row=["First Floor", "0.9m"])
+    assert (problems([chunk(text)], facts=[fact]) == "") is (gap == 200)
+
+
+@pytest.mark.parametrize(
+    ("words_in_fact", "text"),
+    [
+        ("1 per 300m² GFA", "1 per 300m2 GFA"),
+        ("Backpackers' rooms", "BACKPACKERS’ ROOMS"),
+        ("0 - 300sqm", "0 – 300sqm"),
+        ("ofﬁce", "office"),
+        ("6.3.5 Lintels", " 6.3.5 \xa0Lintels"),
+    ],
+)
+def test_the_same_words_in_other_characters(words_in_fact, text):
+    """PDFs write the same thing in many ways."""
+    assert problems([chunk(text)], facts=[Fact(page=1, row=[words_in_fact])]) == ""
+
+
+@pytest.mark.parametrize(
+    ("number", "text"),
+    [("4", "4.4"), ("4", "14"), ("800", "1,800"), ("0.36", "-0.36"), ("4.4", "4x4")],
+)
+def test_part_of_a_number_does_not_count(number, text):
+    """These are different values."""
+    assert "not found" in problems([chunk(text)], facts=[Fact(page=1, row=[number])])
+
+
 def test_facts_file():
-    """A misspelt key would quietly weaken a check."""
-    path = Path(__file__).parents[2] / "configs" / "document_facts.yml"
-    facts = [
-        fact for group in yaml.safe_load(path.read_text()).values() for fact in group
+    """The real file loads, which also checks every entry."""
+    facts = load_facts(Path(__file__).parents[2] / "configs" / "document_facts.yml")
+    assert sum(map(len, facts.values())) >= 30
+    assert all(fact.page for group in facts.values() for fact in group)
+
+
+GOOD = "- url: https://a\n  facts:\n    - {page: 1, row: [Rule A]}\n"
+
+
+def test_facts_for_a_document_listed_twice_are_all_kept(tmp_path):
+    """A second block for the same document must not replace the first."""
+    path = tmp_path / "facts.yml"
+    path.write_text(GOOD + GOOD.replace("Rule A", "Rule B"))
+    assert [fact.row for fact in load_facts(path)["https://a"]] == [
+        ["Rule A"],
+        ["Rule B"],
     ]
-    assert len(facts) >= 30
-    for fact in facts:
-        assert {"page", "row"} <= set(fact) <= {"page", "heading", "row"}
-        assert isinstance(fact["page"], int)
-        assert all(isinstance(words, str) for words in fact["row"])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "",
+        "- url: https://a\n  facts: []\n",
+        GOOD.replace("[Rule A]", "[]"),
+        GOOD.replace("[Rule A]", "['']"),
+        GOOD.replace("[Rule A]", "Rule A"),
+        GOOD.replace("[Rule A]", "[4.4]"),
+        GOOD.replace("row:", "headng: Side, row:"),
+        GOOD.replace("page: 1, ", ""),
+        GOOD.replace("page: 1", "page: 0"),
+    ],
+    ids=[
+        "empty file",
+        "no facts",
+        "empty row",
+        "empty words",
+        "row is text",
+        "number without quotes",
+        "misspelt key",
+        "no page",
+        "page zero",
+    ],
+)
+def test_a_mistake_in_the_facts_file_is_an_error(tmp_path, text):
+    """Each of these used to weaken or skip a check without a word."""
+    path = tmp_path / "facts.yml"
+    path.write_text(text)
+    with pytest.raises(ValidationError):
+        load_facts(path)

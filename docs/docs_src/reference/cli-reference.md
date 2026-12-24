@@ -80,10 +80,14 @@ Check that each downloaded document was read and chunked properly. It uses no AI
 A document fails if:
 
 - it has no chunks, or only chunks of an older version
-- less than 95% of a PDF's text is in its chunks
+- less than 95% of a PDF's text is in its chunks, or less than 80% of any page with at
+  least 100 words is in the chunks that cite that page
 - more than 20% of its chunks are under 100 characters (not judged below 10 chunks)
 - a chunk of a PDF has no page number
 - a fact in the facts file isn't found whole in one chunk for the right page
+
+The command also fails if there are no documents, or if the facts file has a mistake. Facts
+about documents that aren't stored are listed, but aren't a failure.
 
 Pages without text, such as scans and maps, are listed as a warning. The numbers for each
 document are saved in `checks/`. A failure gives an error exit code, but doesn't stop

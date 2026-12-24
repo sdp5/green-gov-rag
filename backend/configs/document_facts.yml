@@ -1,108 +1,138 @@
 # Facts read by eye from the official PDFs, for `greengovrag-cli etl check`.
 #
-# The words in `row` must appear in this order, close together, in one chunk that starts
-# on or covers `page` (counted from the first page of the file, not the printed number).
-# `heading` must be in the same chunk, so that a value keeps its meaning.
+# page     Counted from the first page of the file, not the printed number. Empty for a
+#          web page.
+# row      Words that must appear in this order, close together, in one chunk that covers
+#          the page.
+# heading  Optional. Must be in the same chunk, so that a value keeps its meaning.
+# before   Optional. The start of the next row. The whole fact must come before it, so that
+#          a value from the next row isn't taken for this one.
 #
 # If a new version of a document fails one, look at the page: either the rule changed and
 # the fact needs updating, or we read the page wrongly.
 
-'https://ncc.abcb.gov.au/system/files/ncc/ncc2022-abcb-housing-provisions.pdf':
-  - page: 123
-    heading: 'Floor load width'
-    row: ['150 UB 14.0', '4.4', '3.0', '2.5']
-  - page: 123
-    heading: 'Floor load width'
-    row: ['250 PFC', '8.4', '5.7', '4.9']
-  - page: 123
-    heading: 'Floor load width'
-    row: ['150 x 100 x 10 UA', '4.0', '3.0', '2.5']
-  - page: 151
-    heading: 'Max. internal span'
-    row: ['Close pitched trapezoidal', '0.42', '1800', '2400']
-  - page: 151
-    heading: 'Max. internal span'
-    row: ['Concealed fasteners - wide sheet', '0.48', '1800', '2100']
-  - page: 151
-    heading: 'Fixing: End span'
-    row: ['Corrugated', 'Side lap and every second rib', 'Side lap and every third rib']
-  - page: 391
-    heading: 'North east'
-    row: ['0.80', '0.36', '0.39', '0.45', '0.25', '0.10', '0.32', '0.60', '0.47']
-  - page: 391
-    heading: 'North east'
-    row: ['0.00', '0.67', '0.93', '1.05', '0.61', '0.27', '0.67', '1.16', '0.99']
-  - page: 391
-    heading: 'North east'
-    row: ['1.20', '0.24', '0.25', '0.32', '0.23', '0.13', '0.25', '0.36', '0.26']
+- url: 'https://ncc.abcb.gov.au/system/files/ncc/ncc2022-abcb-housing-provisions.pdf'
+  facts:
+    - page: 123
+      heading: 'Floor load width'
+      row: ['150 UB 14.0', '4.4', '3.0', '2.5']
+      before: '200 UB 25.4'
+    - page: 123
+      heading: 'Floor load width'
+      row: ['250 PFC', '8.4', '5.7', '4.9']
+      before: '75 x 75 x 5 EA'
+    - page: 123
+      heading: 'Floor load width'
+      row: ['150 x 100 x 10 UA', '4.0', '3.0', '2.5']
+    - page: 151
+      heading: 'Max. internal span'
+      row: ['Close pitched trapezoidal', '0.42', '1800', '2400']
+      before: 'Concealed fasteners'
+    - page: 151
+      heading: 'Max. internal span'
+      row: ['Concealed fasteners - wide sheet', '0.48', '1800', '2100']
+    - page: 151
+      heading: 'Fixing: End span'
+      row: ['Corrugated', 'Side lap and every second rib', 'Side lap and every third rib']
+      before: 'Close pitched trapezoidal'
+    - page: 391
+      heading: 'North east'
+      row: ['0.80', '0.36', '0.39', '0.45', '0.25', '0.10', '0.32', '0.60', '0.47']
+      before: '1.00'
+    - page: 391
+      heading: 'North east'
+      row: ['0.00', '0.67', '0.93', '1.05', '0.61', '0.27', '0.67', '1.16', '0.99']
+      before: '0.05'
+    - page: 391
+      heading: 'North east'
+      row: ['1.20', '0.24', '0.25', '0.32', '0.23', '0.13', '0.25', '0.36', '0.26']
 
-'https://www.innerwest.nsw.gov.au/sites/default/files/2026-01/Marrickville%20DCP%202011%20-%202%2010%20Parking.pdf':
-  - page: 9
-    heading: 'Parking Area 1'
-    row: ['Backpackers'' accommodation; tourist and visitor accommodation', '1 per 300m² GFA', '1 per 200m² GFA', '1 per 100m² GFA']
-  - page: 9
-    heading: 'Parking Area 1'
-    row: ['Hostels (incl. aged)', '1 per 5 staff for staff', '1 per 4 staff for staff', '1 per 3 staff for staff']
-  - page: 9
-    heading: 'Parking Area 1'
-    row: ['Hotel or motel accommodation; serviced apartments', 'per 5 units for residents', 'per 3 units for residents', 'per 2 units for residents']
-  - page: 10
-    heading: 'Parking Area 1'
-    row: ['Seniors housing', '0.2 per unit', '0.33 per unit', '0.5 per unit']
-  - page: 10
-    heading: 'Parking Area 1'
-    row: ['Funeral homes', '1 per 12 seats', '1 per 10 seats', '1 per 5 seats']
-  - page: 10
-    heading: 'Parking Area 1'
-    row: ['Health consulting rooms; medical centres', '1 per 100m² GFA', '1 per 80m² GFA', '1 per 60m² GFA']
-  - page: 10
-    heading: 'Parking Area 1'
-    row: ['Vehicle repair stations', '1 per 50m² GFA', '1 per 40m² GFA', '1 per 30m² GFA']
+- url: 'https://www.innerwest.nsw.gov.au/sites/default/files/2026-01/Marrickville%20DCP%202011%20-%202%2010%20Parking.pdf'
+  facts:
+    - page: 9
+      heading: 'Parking Area 1'
+      row: ['Backpackers'' accommodation; tourist and visitor accommodation', '1 per 300m² GFA', '1 per 200m² GFA', '1 per 100m² GFA']
+      before: 'Dwelling houses'
+    - page: 9
+      heading: 'Parking Area 1'
+      row: ['Hostels (incl. aged)', '1 per 5 staff for staff', '1 per 4 staff for staff', '1 per 3 staff for staff']
+      before: 'Hotel or motel accommodation'
+    - page: 9
+      heading: 'Parking Area 1'
+      row: ['Hotel or motel accommodation; serviced apartments', 'per 5 units for residents', 'per 3 units for residents', 'per 2 units for residents']
+      before: 'All residential flat buildings'
+    - page: 10
+      heading: 'Parking Area 1'
+      row: ['Seniors housing', '0.2 per unit', '0.33 per unit', '0.5 per unit']
+      before: 'BUSINESS & RETAIL'
+    - page: 10
+      heading: 'Parking Area 1'
+      row: ['Funeral homes', '1 per 12 seats', '1 per 10 seats', '1 per 5 seats']
+      before: 'Health consulting rooms'
+    - page: 10
+      heading: 'Parking Area 1'
+      row: ['Health consulting rooms; medical centres', '1 per 100m² GFA', '1 per 80m² GFA', '1 per 60m² GFA']
+      before: 'Office premises'
+    - page: 10
+      heading: 'Parking Area 1'
+      row: ['Vehicle repair stations', '1 per 50m² GFA', '1 per 40m² GFA', '1 per 30m² GFA']
 
-'https://www.innerwest.nsw.gov.au/sites/default/files/2026-01/Marrickville%20DCP%202011%20-%204.1%20Low%20Density%20Residential%20Development.pdf':
-  - page: 16
-    heading: 'Maximum Site Coverage'
-    row: ['0 - 300sqm', 'On Merit']
-  - page: 16
-    heading: 'Maximum Site Coverage'
-    row: ['>300 - 350sqm', '60%']
-  - page: 16
-    heading: 'Maximum Site Coverage'
-    row: ['>400 - 500sqm', '50%']
-  - page: 16
-    heading: 'Maximum Site Coverage'
-    row: ['>700sqm', '40%']
+- url: 'https://www.innerwest.nsw.gov.au/sites/default/files/2026-01/Marrickville%20DCP%202011%20-%204.1%20Low%20Density%20Residential%20Development.pdf'
+  facts:
+    - page: 16
+      heading: 'Maximum Site Coverage'
+      row: ['0 - 300sqm', 'On Merit']
+      before: '>300 - 350sqm'
+    - page: 16
+      heading: 'Maximum Site Coverage'
+      row: ['>300 - 350sqm', '60%']
+      before: '>350 - 400sqm'
+    - page: 16
+      heading: 'Maximum Site Coverage'
+      row: ['>400 - 500sqm', '50%']
+      before: '>500 - 700sqm'
+    - page: 16
+      heading: 'Maximum Site Coverage'
+      row: ['>700sqm', '40%']
 
-'https://www.waverley.nsw.gov.au/media/documents/building_and_development/dcp/dcp_2022/Waverley_DCP_2022_Part_C_-_Residential_Development.pdf':
-  - page: 8
-    heading: 'Side setback'
-    row: ['Ground Floor', '0.9m']
-  - page: 8
-    heading: 'Side setback'
-    row: ['First Floor', '0.9m']
-  - page: 9
-    heading: 'Side setback'
-    row: ['Second Floor', '1.5m']
-  - page: 9
-    row: ['brand new three storey structure', 'all floors must be setback by 1.5m']
-  - page: 43
-    heading: 'Side setback to whole building'
-    row: ['Height up to 4.5m', '0.9m']
-  - page: 43
-    heading: 'Side setback to whole building'
-    row: ['Height above 12.5m', '1.5 - 2.5m']
-  - page: 43
-    row: ['landscaped deep soil area of 2m', 'along one side boundary']
+- url: 'https://www.waverley.nsw.gov.au/media/documents/building_and_development/dcp/dcp_2022/Waverley_DCP_2022_Part_C_-_Residential_Development.pdf'
+  facts:
+    - page: 8
+      heading: 'Side setback'
+      row: ['Ground Floor', '0.9m']
+      before: 'First Floor'
+    - page: 8
+      heading: 'Side setback'
+      row: ['First Floor', '0.9m']
+    - page: 9
+      heading: 'Side setback'
+      row: ['Second Floor', '1.5m']
+      before: 'Third Floor'
+    - page: 9
+      row: ['brand new three storey structure', 'all floors must be setback by 1.5m']
+    - page: 43
+      heading: 'Side setback to whole building'
+      row: ['Height up to 4.5m', '0.9m']
+      before: 'Height up to 12.5m'
+    - page: 43
+      heading: 'Side setback to whole building'
+      row: ['Height above 12.5m', '1.5 - 2.5m']
+    - page: 43
+      row: ['landscaped deep soil area of 2m', 'along one side boundary']
 
-'https://www.cityofsydney.nsw.gov.au/-/media/corporate/files/publications/development-control-plans/section4_dcp2012_091222.pdf?download=true':
-  - page: 8
-    row: ['set back by a minimum of 900mm', 'minimum distance of 2.4m to either side']
-  - page: 33
-    heading: 'more than 20 dwellings'
-    row: ['Studio', '5 - 10%']
-  - page: 33
-    heading: 'more than 20 dwellings'
-    row: ['2 bedroom', '40 - 75%']
-  - page: 33
-    heading: 'must not exceed'
-    row: ['38dB for bedrooms', '10pm-7am']
+- url: 'https://www.cityofsydney.nsw.gov.au/-/media/corporate/files/publications/development-control-plans/section4_dcp2012_091222.pdf?download=true'
+  facts:
+    - page: 8
+      row: ['set back by a minimum of 900mm', 'minimum distance of 2.4m to either side']
+    - page: 33
+      heading: 'more than 20 dwellings'
+      row: ['Studio', '5 - 10%']
+      before: '1 bedroom'
+    - page: 33
+      heading: 'more than 20 dwellings'
+      row: ['2 bedroom', '40 - 75%']
+      before: '3+ bedroom'
+    - page: 33
+      heading: 'must not exceed'
+      row: ['38dB for bedrooms', '10pm-7am']
+      before: '48dB for main living areas'

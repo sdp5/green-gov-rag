@@ -8,19 +8,46 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections import Counter
-from collections.abc import Iterable
+from collections import Counter, defaultdict
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 import fitz
+import yaml
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt, TypeAdapter
 
 MIN_TEXT_KEPT = 0.95  # share of the document's words found in its chunks
+MIN_PAGE_KEPT = 0.8  # the same, for each page
+MIN_WORDS_TO_JUDGE_PAGE = 100  # diagram labels are often misread
 SHORT_CHUNK = 100  # characters
 MAX_SHORT_CHUNKS = 0.2  # share of chunks
 MIN_CHUNKS_TO_JUDGE_SIZE = 10  # a one-page notice may well have only short ones
 MAX_GAP = 200  # characters between two parts of a fact
+
+
+Words = Annotated[str, Field(min_length=1)]
+
+
+class Fact(BaseModel):
+    """Something a person read on a page. configs/document_facts.yml explains the fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    page: PositiveInt | None
+    row: Annotated[list[Words], Field(min_length=1)]
+    heading: Words | None = None
+    before: Words | None = None
+
+
+class DocumentFacts(BaseModel):
+    """The facts for one file."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    url: Words
+    facts: Annotated[list[Fact], Field(min_length=1)]
 
 
 @dataclass
@@ -30,6 +57,18 @@ class CheckResult:
     metrics: dict[str, Any]
     problems: list[str] = field(default_factory=list)  # should not be searched
     warnings: list[str] = field(default_factory=list)
+
+
+def load_facts(path: Path) -> dict[str, list[Fact]]:
+    """Read the facts file, by document URL. Raises ValueError if it has a mistake."""
+    adapter: TypeAdapter[list[DocumentFacts]] = TypeAdapter(
+        Annotated[list[DocumentFacts], Field(min_length=1)]
+    )
+    entries = adapter.validate_python(yaml.safe_load(path.read_text(encoding="utf-8")))
+    facts: dict[str, list[Fact]] = defaultdict(list)
+    for entry in entries:
+        facts[entry.url] += entry.facts
+    return dict(facts)
 
 
 def read_pages(path: Path) -> list[str] | None:
@@ -46,20 +85,20 @@ def read_pages(path: Path) -> list[str] | None:
 def check_document(
     chunks: list[dict[str, Any]],
     pages: list[str] | None,
-    facts: Iterable[dict[str, Any]] = (),
+    facts: Sequence[Fact] = (),
 ) -> CheckResult:
     """Check one document's chunks against its own text and any known facts.
 
     Args:
         chunks: Chunks as `etl chunk` writes them
         pages: Text of each page, or None if the file has no pages
-        facts: Entries from configs/document_facts.yml
+        facts: What a person read in this document
 
     Returns:
         The measurements, problems and warnings
     """
     if not chunks:
-        return CheckResult({"chunks": 0}, ["no chunks"])
+        return CheckResult({"chunks": 0}, ["no chunks for this version of the file"])
 
     texts = [_normalise(chunk["content"]) for chunk in chunks]
     short = sum(len(text) < SHORT_CHUNK for text in texts) / len(texts)
@@ -73,14 +112,12 @@ def check_document(
     if pages is not None:
         _check_pages(result, chunks, texts, [_normalise(page) for page in pages])
 
-    facts = list(facts)
     missing = [fact for fact in facts if not _has_fact(chunks, texts, fact)]
     if facts:
         result.metrics["facts"] = len(facts)
         result.metrics["facts_found"] = len(facts) - len(missing)
     result.problems += [
-        f"fact not found: {', '.join(fact['row'])} (page {fact['page']})"
-        for fact in missing
+        f"fact not found: {', '.join(fact.row)} (page {fact.page})" for fact in missing
     ]
     return result
 
@@ -91,22 +128,61 @@ def _check_pages(
     texts: list[str],
     pages: list[str],
 ) -> None:
-    """Check that the text was kept, and that each chunk can be cited by page."""
-    words = Counter(re.findall(r"\w+", " ".join(pages)))
-    lost = words - Counter(re.findall(r"\w+", " ".join(texts)))
-    kept = 1 - lost.total() / words.total() if words else 0.0
+    """Check that each page's text is in the chunks that cite that page.
+
+    Page by page, because words repeated by overlapping chunks would otherwise make
+    up for a lost page, and a few lost pages hardly change a long document's total.
+    """
+    found: dict[int, Counter[str]] = defaultdict(Counter)
+    for chunk, text in zip(chunks, texts):
+        first, last = _page_range(chunk)
+        for number in range(first, last + 1):
+            found[number].update(_words(text))
+
+    total = lost = 0
+    incomplete, empty = [], []
+    for number, page in enumerate(pages, 1):
+        words = Counter(_words(page))
+        missing = (words - found[number]).total()
+        total += words.total()
+        lost += missing
+        if not page:
+            empty.append(str(number))
+        elif (
+            words.total() >= MIN_WORDS_TO_JUDGE_PAGE
+            and 1 - missing / words.total() < MIN_PAGE_KEPT
+        ):
+            incomplete.append(str(number))
+
+    kept = 1 - lost / total if total else 0.0
     result.metrics.update(pages=len(pages), text_kept=round(kept, 3))
     if kept < MIN_TEXT_KEPT:
         result.problems.append(f"only {kept:.0%} of the text is in the chunks")
+    if incomplete:
+        result.metrics["incomplete_pages"] = len(incomplete)
+        result.problems.append(
+            f"text missing, or in chunks for another page: page {', '.join(incomplete)}"
+        )
 
     unnumbered = sum(not chunk["metadata"].get("page_number") for chunk in chunks)
     if unnumbered:
         result.problems.append(f"{unnumbered} chunks have no page number")
 
-    empty = [str(number) for number, page in enumerate(pages, 1) if not page]
     if empty:
         result.metrics["pages_without_text"] = len(empty)
         result.warnings.append(f"no text on page {', '.join(empty)}")
+
+
+def _page_range(chunk: dict[str, Any]) -> tuple[int, int]:
+    """Return the first and last page a chunk covers, or (0, -1) if unknown."""
+    metadata = chunk["metadata"]
+    number = metadata.get("page_number")
+    first, last = metadata.get("page_range") or (number, number)
+    return (first, last) if first and last else (0, -1)
+
+
+def _words(text: str) -> list[str]:
+    return re.findall(r"\w+", text)
 
 
 def _normalise(text: str) -> str:
@@ -117,23 +193,21 @@ def _normalise(text: str) -> str:
 
 
 def _pattern(words: str) -> str:
-    """Match whole words and numbers, so that 0.9m isn't found in 10.9m."""
-    return rf"(?<![\w.]){re.escape(_normalise(words))}(?!\w|\.\d)"
+    """Match whole words and numbers, so that 0.9m isn't found in 10.9m or -0.9m."""
+    return rf"(?<![\w.-])(?<!\d,){re.escape(_normalise(words))}(?!\w|\.\d)"
 
 
-def _has_fact(chunks: list[dict[str, Any]], texts: list[str], fact: dict) -> bool:
+def _has_fact(chunks: list[dict[str, Any]], texts: list[str], fact: Fact) -> bool:
     """Check that one chunk for the right page holds the whole fact."""
-    row = re.compile(f".{{0,{MAX_GAP}}}?".join(map(_pattern, fact["row"])))
-    heading = re.compile(_pattern(fact.get("heading", "")))
+    character = f"(?!{_pattern(fact.before)})." if fact.before else "."
+    row = re.compile(f"(?:{character}){{0,{MAX_GAP}}}?".join(map(_pattern, fact.row)))
+    heading = re.compile(_pattern(fact.heading or ""))
     for chunk, text in zip(chunks, texts):
-        metadata = chunk["metadata"]
-        number = metadata.get("page_number")
-        first, last = metadata.get("page_range") or (number, number)
-        on_page = fact["page"] is None or (first and first <= fact["page"] <= last)
+        first, last = _page_range(chunk)
         if (
-            on_page
+            (fact.page is None or first <= fact.page <= last)
             and row.search(text)
-            and ("heading" not in fact or heading.search(text))
+            and (fact.heading is None or heading.search(text))
         ):
             return True
     return False

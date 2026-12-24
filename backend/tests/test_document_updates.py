@@ -7,6 +7,7 @@ fit together rather than in any single stage.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
@@ -727,7 +728,8 @@ def check(three_documents, tmp_path):
     path = tmp_path / "facts.yml"
 
     def run(page_number=None, row=("Rule A",)):
-        path.write_text(yaml.safe_dump({URL_A: [{"page": page_number, "row": [*row]}]}))
+        facts = [{"page": page_number, "row": [*row]}]
+        path.write_text(yaml.safe_dump([{"url": URL_A, "facts": facts}]))
         return CliRunner().invoke(cli.app, ["etl", "check", "--facts", str(path)])
 
     return run
@@ -778,3 +780,105 @@ def test_check_needs_the_facts_file(three_documents):
     result = CliRunner().invoke(cli.app, ["etl", "check", "--facts", "missing.yml"])
     assert result.exit_code != 0
     assert "missing.yml" in result.output
+
+
+def test_check_compares_the_file_itself(three_documents, check):
+    """An interrupted ingest leaves a new file beside its old metadata."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    adapter = three_documents.adapter
+    key = adapter.list_inbound_files(extensions=[".html"])[0]
+    adapter.ensure_local(key).write_bytes(page("Rule A, amended."))
+    assert "1 failed" in check(row=("Rule",)).output
+
+
+def test_check_does_not_trust_missing_metadata(three_documents, check):
+    """Without it, nothing shows that the chunks belong to the file."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    adapter = three_documents.adapter
+    for prefix in ("inbound/", "chunks/"):
+        for key in adapter.list_files_by_prefix(prefix, suffix=".metadata.json"):
+            adapter.ensure_local(key).unlink()
+    result = check(row=("Rule Z",))
+    assert result.exit_code == 1
+    assert "3 failed" in result.output
+
+
+def test_check_without_documents_is_an_error(pipeline, tmp_path):
+    """A wrong storage folder must not look like success."""
+    path = tmp_path / "facts.yml"
+    path.write_text(
+        yaml.safe_dump([{"url": URL_A, "facts": [{"page": 1, "row": ["Rule"]}]}])
+    )
+    result = CliRunner().invoke(cli.app, ["etl", "check", "--facts", str(path)])
+    assert result.exit_code == 1
+    assert "No documents" in result.output
+
+
+def test_check_explains_a_mistake_in_the_facts_file(three_documents, tmp_path):
+    """It says what is wrong instead of printing a traceback."""
+    path = tmp_path / "facts.yml"
+    path.write_text(yaml.safe_dump([{"url": URL_A, "facts": [{"page": 1, "row": []}]}]))
+    result = CliRunner().invoke(cli.app, ["etl", "check", "--facts", str(path)])
+    assert result.exit_code == 2
+    assert "row" in result.output
+
+
+def test_check_carries_on_after_an_error(three_documents, check, monkeypatch):
+    """One unreadable file fails, by name, and the rest are still checked."""
+    three_documents.run("etl", "parse")
+    three_documents.run("etl", "chunk")
+    calls = []
+
+    def read_pages(path):
+        calls.append(path)
+        if len(calls) == 1:
+            msg = "broken [file]"
+            raise RuntimeError(msg)
+
+    monkeypatch.setattr(cli, "read_pages", read_pages)
+    result = check(row=("Rule",))
+    assert result.exit_code == 1
+    assert "broken [file]" in result.output
+    assert "1 failed" in result.output
+    assert len(calls) == 3
+
+
+def test_check_reads_a_pdf_page_by_page(pipeline, tmp_path):
+    """The page checks only run on PDFs, so web pages can't test them."""
+    url = "https://example.gov.au/plan.pdf"
+    pipeline.site.pages = {url: pdf("Rule A.", "", "Rule C.")}
+    pipeline.configure(entry(url))
+    pipeline.ingest()
+    pipeline.run("etl", "parse")
+    pipeline.run("etl", "chunk")
+    path = tmp_path / "facts.yml"
+    facts = [
+        {"url": url, "facts": [{"page": 3, "row": ["Rule C"]}]},
+        {"url": URL_B, "facts": [{"page": 1, "row": ["Rule B"]}]},
+    ]
+    path.write_text(yaml.safe_dump(facts))
+
+    output = pipeline.run("etl", "check", "--facts", str(path))
+    assert "no text on page 2" in output
+    not_checked = output[output.index("Facts not checked") :].replace("\n", "")
+    assert URL_B in not_checked
+    assert url not in not_checked
+
+    [key] = pipeline.adapter.list_files_by_prefix("checks/")
+    report = pipeline.adapter.read_json(key)
+    assert report.pop("sha256") == hashlib.sha256(pipeline.site.pages[url]).hexdigest()
+    assert report == {
+        "metrics": {
+            "chunks": 2,
+            "short_chunks": 1.0,
+            "pages": 3,
+            "text_kept": 1.0,
+            "pages_without_text": 1,
+            "facts": 1,
+            "facts_found": 1,
+        },
+        "problems": [],
+        "warnings": ["no text on page 2"],
+    }

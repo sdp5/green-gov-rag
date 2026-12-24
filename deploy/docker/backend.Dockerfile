@@ -67,9 +67,10 @@ COPY backend/alembic.ini ./
 COPY data ./data
 COPY backend/configs ./configs
 
-# Copy startup script
+# Copy the API's startup script and the ETL job's script
 COPY deploy/docker/start.sh /app/start.sh
-RUN chmod +x /app/start.sh
+COPY deploy/docker/run-etl.sh /app/run-etl.sh
+RUN chmod +x /app/start.sh /app/run-etl.sh
 
 # Set pretend version for setuptools-scm
 ENV SETUPTOOLS_SCM_PRETEND_VERSION=${VERSION}

@@ -5,11 +5,17 @@ on:
     branches: [ main, dev ]
     paths:
       - 'backend/**'
+      - 'deploy/**'
+      - '.github/workflows/*-etl-scheduled.yml'
+      - '.github/workflows/*-deploy-*.yml'
       - '.github/workflows/ci-backend.yml'
   pull_request:
     branches: [ main, dev ]
     paths:
       - 'backend/**'
+      - 'deploy/**'
+      - '.github/workflows/*-etl-scheduled.yml'
+      - '.github/workflows/*-deploy-*.yml'
   workflow_call:  # Allow this workflow to be called by other workflows
 
 jobs:

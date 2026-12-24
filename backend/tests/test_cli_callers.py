@@ -20,6 +20,7 @@ CALLERS = sorted(
     for pattern in (
         ".github/workflows/*.yml",
         "deploy/azure/*.bicep",
+        "deploy/docker/*.sh",
         "deploy/docker/airflow/dags/*.py",
         "backend/green_gov_rag/airflow/dags/*.py",
         "backend/green_gov_rag/rag/agent_tools.py",
@@ -72,7 +73,7 @@ def _invalid_usages(command_line: str) -> list[str]:
 
 def test_callers_are_found():
     """Guard against the globs silently matching nothing."""
-    assert len(CALLERS) >= 7
+    assert len(CALLERS) >= 5
 
 
 @pytest.mark.parametrize("path", CALLERS, ids=lambda p: str(p.relative_to(REPO_ROOT)))
@@ -87,44 +88,87 @@ def test_automation_uses_existing_cli_options(path):
     assert problems == []
 
 
-CHAINED = [
-    path
-    for path in CALLERS
-    if path.suffix != ".py" and "db load-chunks" in path.read_text(encoding="utf-8")
-]
+ETL_SCRIPT = REPO_ROOT / "deploy/docker/run-etl.sh"
+STAGES = ["etl ingest", "etl parse", "etl chunk", "db load-chunks", "rag index"]
 
 
-def test_chained_callers_are_found():
-    """Two ETL workflows and the Azure template chain every stage."""
-    assert len(CHAINED) == 3
-
-
-@pytest.mark.parametrize("path", CHAINED, ids=lambda p: str(p.relative_to(REPO_ROOT)))
-def test_chained_stages_continue_after_a_failure_and_report_it(path, tmp_path):
-    """One bad document must not stop the index update, nor look like success."""
-    [line] = [
-        line
-        for line in path.read_text(encoding="utf-8").splitlines()
-        if "db load-chunks" in line
-    ]
-    script = line[line.index("s=0;") :].strip()
-    script = script.rstrip("\\\"'").replace("\\$", "$")
-
+def _run_etl(tmp_path, fail="none", parsers=True, store="pgvector"):
+    """Run the ETL script with stand-ins for Python and the CLI."""
     log = tmp_path / "log"
-    cli = tmp_path / "greengovrag-cli"
-    cli.write_text(f'#!/bin/sh\necho "$1 $2" >> {log}\n[ "$2" != "$FAIL" ]\n')
-    cli.chmod(0o755)
-    stages = ["etl ingest", "etl parse", "etl chunk", "db load-chunks", "rag index"]
+    log.write_text("")
+    for name, body in {
+        "greengovrag-cli": f'echo "$*" >> {log}\n[ "$2" != "$FAIL" ]',
+        "python": f"exit {0 if parsers else 1}",
+    }.items():
+        (tmp_path / name).write_text(f"#!/bin/sh\n{body}\n")
+        (tmp_path / name).chmod(0o755)
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin", "FAIL": fail}
+    if store:
+        env["VECTOR_STORE_TYPE"] = store
+    result = subprocess.run(["sh", str(ETL_SCRIPT)], env=env, check=False)
+    return result.returncode, log.read_text().splitlines()
 
-    for fail, code in (("none", 0), ("ingest", 1), ("load-chunks", 1), ("index", 1)):
-        log.write_text("")
-        result = subprocess.run(
-            ["sh", "-c", script],
-            env={"PATH": f"{tmp_path}:/usr/bin:/bin", "FAIL": fail},
-            check=False,
-        )
-        assert result.returncode == code
-        assert log.read_text().splitlines() == stages
+
+@pytest.mark.parametrize("fail", ["none", *(stage.split()[1] for stage in STAGES)])
+def test_etl_continues_after_a_failure_and_reports_it(fail, tmp_path):
+    """One bad document must not stop the index update, nor look like success."""
+    code, calls = _run_etl(tmp_path, fail)
+    assert (code == 0) is (fail == "none")
+    assert [" ".join(call.split()[:2]) for call in calls] == STAGES
+
+
+@pytest.mark.parametrize("store", ["pgvector", "qdrant"])
+def test_etl_indexes_into_the_configured_store(store, tmp_path):
+    """The API searches the same store, so a fixed name would leave it empty."""
+    assert f"--vector-store {store}" in _run_etl(tmp_path, store=store)[1][-1]
+
+
+@pytest.mark.parametrize("missing", [{"parsers": False}, {"store": None}])
+def test_etl_stops_before_it_starts_without_its_requirements(missing, tmp_path):
+    """The API image has no PDF parsers: every table would be lost without an error."""
+    code, calls = _run_etl(tmp_path, **missing)
+    assert code != 0
+    assert calls == []
+
+
+def test_every_cloud_runs_the_same_etl_script():
+    """A copy of the commands in one cloud's files soon differs from the other's."""
+    github = REPO_ROOT / ".github/workflows"
+    bicep = (REPO_ROOT / "deploy/azure/main.bicep").read_text("utf-8")
+    aws = (github / "aws-etl-scheduled.yml").read_text("utf-8")
+    azure = (github / "azure-etl-scheduled.yml").read_text("utf-8")
+    assert "/app/run-etl.sh" in bicep
+    assert "/app/run-etl.sh" in aws
+    assert not any("greengovrag-cli" in text for text in (bicep, aws, azure))
+    assert "--args" not in azure  # it would be added to the template's command
+    dockerfile = (REPO_ROOT / "deploy/docker/backend.Dockerfile").read_text("utf-8")
+    assert "COPY deploy/docker/run-etl.sh /app/run-etl.sh" in dockerfile
+
+
+@pytest.mark.parametrize("cloud", ["aws", "azure"])
+@pytest.mark.parametrize(
+    ("workflow", "switch"),
+    [
+        ("etl-scheduled", "ETL_CLOUD"),
+        ("deploy-backend", "API_CLOUD"),
+        ("deploy-frontend", "FRONTEND_CLOUD"),
+    ],
+)
+def test_a_setting_chooses_the_cloud(cloud, workflow, switch):
+    """No job may run in a cloud that its setting doesn't name."""
+    path = REPO_ROOT / f".github/workflows/{cloud}-{workflow}.yml"
+    jobs = yaml.safe_load(path.read_text("utf-8"))["jobs"]
+    assert {job["if"] for job in jobs.values()} == {f"vars.{switch} == '{cloud}'"}
+
+
+def test_two_etl_runs_never_overlap():
+    """Both clouds write to the same database."""
+    groups = [
+        job["concurrency"]
+        for path in (REPO_ROOT / ".github/workflows").glob("*-etl-scheduled.yml")
+        for job in yaml.safe_load(path.read_text("utf-8"))["jobs"].values()
+    ]
+    assert groups == [{"group": "etl", "cancel-in-progress": False}] * 2
 
 
 @pytest.mark.parametrize(

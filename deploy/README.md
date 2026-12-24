@@ -409,11 +409,33 @@ VITE_API_URL                    # Backend API URL (set after deployment)
 |----------|---------|---------|
 | `ci-backend.yml` | Push to `main`/`dev`, PR | Backend tests + lint |
 | `ci-frontend.yml` | Push to `main`/`dev`, PR | Frontend build + lint |
-| `aws-deploy-backend.yml` | Push to `main` | Deploy backend to ECS |
-| `aws-deploy-frontend.yml` | Push to `main` | Deploy frontend to S3 |
-| `aws-etl-scheduled.yml` | Daily 2 AM UTC | Run ETL pipeline |
-| `aws-backup-monitoring.yml` | Weekly | Database backups |
+| `aws-deploy-backend.yml`, `azure-deploy-backend.yml` | Push to `main` | Deploy the API |
+| `aws-deploy-frontend.yml`, `azure-deploy-frontend.yml` | Push to `main` | Deploy the frontend |
+| `aws-etl-scheduled.yml`, `azure-etl-scheduled.yml` | Every two days | Run the ETL pipeline |
+| `aws-backup-monitoring.yml`, `azure-backup-monitoring.yml` | Weekly | Backups (switched off in the files) |
 | `docs-deploy.yml` | Push to `main`/`docs` | Deploy documentation |
+
+### Choosing AWS or Azure
+
+Each part of the system runs in the cloud named by a GitHub repository variable
+(Settings → Secrets and variables → Actions → Variables). A part whose variable isn't set
+doesn't run.
+
+| Variable | Values | Controls |
+|---|---|---|
+| `ETL_CLOUD` | `aws` or `azure` | The scheduled document pipeline |
+| `API_CLOUD` | `aws` or `azure` | Deploying the API |
+| `FRONTEND_CLOUD` | `aws` or `azure` | Deploying the frontend |
+
+```bash
+gh variable set ETL_CLOUD --body aws
+```
+
+They must be repository variables, not environment ones, which GitHub reads too late. Changing one
+doesn't stop or delete what already runs in the other cloud, or copy its files.
+
+Both clouds run the same pipeline, `deploy/docker/run-etl.sh`, in the ETL image
+(`--build-arg INSTALL_ETL=true`).
 
 ### Setting up AWS OIDC
 

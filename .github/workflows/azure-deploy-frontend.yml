@@ -1,19 +1,24 @@
 name: Deploy Frontend
 
 on:
-  # Disabled automatic deployment - uncomment to enable on push to main
-  # push:
-  #   branches: [main]
-  #   paths:
-  #     - 'frontend/**'
-  #     - 'data/geo/**'
-  #     - '.github/workflows/azure-deploy-frontend.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'frontend/**'
+      - 'data/geo/**'
+      - '.github/workflows/azure-deploy-frontend.yml'
   workflow_dispatch:
 
 jobs:
+  # Ensure CI tests pass before deploying
+  ci-frontend:
+    # The repository variable FRONTEND_CLOUD chooses the cloud: aws or azure
+    if: vars.FRONTEND_CLOUD == 'azure'
+    uses: ./.github/workflows/ci-frontend.yml
+
   build:
-    # Disabled - change to true to enable Azure deployment
-    if: ${{ vars.ENABLE_AZURE_DEPLOY == 'true' }}
+    if: vars.FRONTEND_CLOUD == 'azure'
+    needs: ci-frontend  # Wait for tests to pass
     name: Build Frontend
     runs-on: ubuntu-latest
 
@@ -57,8 +62,7 @@ jobs:
     name: Deploy to Azure Static Web App
     needs: build
     runs-on: ubuntu-latest
-    # Disabled - set ENABLE_AZURE_DEPLOY to 'true' in repository variables to enable
-    if: ${{ vars.ENABLE_AZURE_DEPLOY == 'true' }}
+    if: vars.FRONTEND_CLOUD == 'azure'
 
     steps:
       - name: Download build artifact

@@ -489,7 +489,7 @@ class GreenGovRAGStack(Stack):
         docs_bucket.grant_read_write(backend_task.task_role)
         cache_table.grant_read_write_data(backend_task.task_role)
 
-        # Settings for the API and the ETL task
+        # Settings for the API. The ETL task gets only the ones it uses
         task_environment = {
             "DATABASE_URL": f"postgresql://postgres:{sql_db_password}@{db_instance.db_instance_endpoint_address}:5432/greengovrag",
             "QDRANT_URL": f"http://{qdrant_instance.instance_private_ip}:6333",
@@ -561,6 +561,20 @@ class GreenGovRAGStack(Stack):
             ),
         )
         docs_bucket.grant_read_write(etl_task.task_role)
+        etl_settings = (
+            "DATABASE_URL",
+            "QDRANT_URL",
+            "QDRANT_API_KEY",
+            "VECTOR_STORE_TYPE",
+            "EMBEDDING_PROVIDER",
+            "EMBEDDING_MODEL",
+            "AZURE_OPENAI_API_VERSION",  # These three are for the embeddings
+            "AZURE_OPENAI_API_KEY",
+            "AZURE_OPENAI_ENDPOINT",
+            "STORAGE_CONTAINER",
+            "CLOUD_PROVIDER",
+            "CLOUD_REGION",
+        )
         etl_task.add_container(
             "etl",
             image=ecs.ContainerImage.from_ecr_repository(backend_repo, f"etl-{image_tag}"),
@@ -568,7 +582,11 @@ class GreenGovRAGStack(Stack):
                 stream_prefix="etl",
                 log_retention=logs.RetentionDays.ONE_WEEK,
             ),
-            environment=task_environment,
+            environment={
+                **{name: task_environment[name] for name in etl_settings},
+                # Only skips the check for an LLM key. ETL doesn't call an LLM
+                "SKIP_VALIDATION": "true",
+            },
         )
 
         # =====================================================================
